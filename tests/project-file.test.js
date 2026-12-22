@@ -56,7 +56,7 @@ test("damaged and foreign files are refused with a reason", async () => {
 });
 
 test("projectFilename makes safe names", () => {
-  assert.equal(projectFilename("Whalefall: live / take 2?"), "Whalefall live take 2.sheetvis");
-  assert.equal(projectFilename("score.musicxml"), "score.sheetvis");
-  assert.equal(projectFilename("..."), "Untitled.sheetvis");
+  assert.equal(projectFilename("Whalefall: live / take 2?"), "Whalefall live take 2.svis");
+  assert.equal(projectFilename("score.musicxml"), "score.svis");
+  assert.equal(projectFilename("..."), "Untitled.svis");
 });

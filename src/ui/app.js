@@ -520,7 +520,8 @@ async function loadFile(file) {
   if (!file) {
     return;
   }
-  if (/\.sheetvis$/i.test(file.name)) {
+  // .sheetvis is what the first projects were called.
+  if (/\.(svis|sheetvis)$/i.test(file.name)) {
     await openProjectFile(file);
     return;
   }

@@ -48,7 +48,7 @@ Work is saved automatically in the browser (IndexedDB), on this device only. Not
 - Opening a new version of a score you've worked on (same title, different file) offers to carry over its pins, audio and settings.
 - Clearing the site's data in the browser deletes everything saved, so keep a project file of anything important.
 
-**Project → Save project** writes a `.sheetvis` file with the score, settings, pins and song, to back up or move to another computer. **Save without the song** leaves the audio out. Open one from the same menu or drop it on the preview. It is a plain zip, so any unzip tool can get the score and song back out.
+**Project → Save project** writes a `.svis` file with the score, settings, pins and song, to back up or move to another computer. **Save without the song** leaves the audio out. Open one from the same menu or drop it on the preview. It is a plain zip, so any unzip tool can get the score and song back out.
 
 ## Use It Online
 
@@ -87,7 +87,11 @@ npm run export -- --input samples/score.musicxml --output export/video.mp4 --aud
 A project saved from the app has everything in one file:
 
 ```bash
-npm run export -- --project song.sheetvis --output export/video.mp4
+npm run export -- --project song.svis --output export/video.mp4
 ```
 
 `--audio-offset` is where the first beat of the score falls in the audio. If the config has sync pins, they place the score instead and `--audio-offset` is ignored. Run `npm run export -- --help` for all options, including `--config` (the app's Advanced JSON), `--start`/`--end`, and `--frames-dir` to write PNG frames when FFmpeg isn't installed.
+
+## License
+
+SheetVis is released under the [MIT license](LICENSE). The bundled Leland font has [its own license](assets/fonts/leland/LICENSE.txt) (SIL OFL 1.1), and the libraries it uses keep theirs: Verovio (LGPL-3.0-or-later), Mediabunny and resvg-js (MPL-2.0).

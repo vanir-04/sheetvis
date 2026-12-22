@@ -1,13 +1,13 @@
 import { createZip, readZip } from "./zip.js";
 
-// A .sheetvis project: a zip holding project.json, the score file as it was
+// A .svis project: a zip holding project.json, the score file as it was
 // opened, and (optionally) the audio.
 
 const format = "sheetvis-project";
 const version = 1;
 const manifestName = "project.json";
 
-export const projectExtension = ".sheetvis";
+export const projectExtension = ".svis";
 
 // score: { name, data } with data as MusicXML text or .mxl bytes.
 // audio: null, or { name, type, hash, data }; leave data out to save only a

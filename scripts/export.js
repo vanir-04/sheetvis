@@ -205,7 +205,7 @@ function positiveInteger(value, fallback) {
 
 function printUsage() {
   console.log(`Usage:
-  npm run export -- --project song.sheetvis --output export/video.mp4 [options]
+  npm run export -- --project song.svis --output export/video.mp4 [options]
   npm run export -- --input score.musicxml --output export/video.mp4 [options]
 
 Options:
