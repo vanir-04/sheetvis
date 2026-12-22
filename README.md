@@ -50,6 +50,12 @@ Work is saved automatically in the browser (IndexedDB), on this device only. Not
 
 **Project → Save project** writes a `.sheetvis` file with the score, settings, pins and song, to back up or move to another computer. **Save without the song** leaves the audio out. Open one from the same menu or drop it on the preview. It is a plain zip, so any unzip tool can get the score and song back out.
 
+## Use It Online
+
+The app runs at **https://vanir-04.github.io/sheetvis/** with nothing to install. Scores and songs stay in your browser; they are never uploaded.
+
+Every push to `main` is tested, built and deployed there by [a GitHub Action](.github/workflows/pages.yml). To host a fork, set **Settings → Pages → Source** to **GitHub Actions**.
+
 ## Run Locally
 
 ```bash
