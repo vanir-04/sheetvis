@@ -3,6 +3,7 @@ import { createConfig, engravingKey, frameOptions, staffColor, styleKey } from "
 import { engraveScore } from "../core/engrave.js";
 import { createFrame, viewModes } from "../core/frame.js";
 import { createProjectFile, projectFilename, readProjectFile, safeFilename } from "../core/project-file.js";
+import { minRangeSeconds, normalizeRange, parseTime, rangeAroundScore, resolveRange } from "../core/range.js";
 import { audioToScore, mergePins, pinsFromTaps, scoreToAudio, setPin } from "../core/sync.js";
 import { AudioClock, PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
@@ -87,6 +88,13 @@ const elements = {
   tapButton: document.querySelector("#tapButton"),
   pinBarButton: document.querySelector("#pinBarButton"),
   syncHint: document.querySelector("#syncHint"),
+  rangeStartInput: document.querySelector("#rangeStartInput"),
+  rangeEndInput: document.querySelector("#rangeEndInput"),
+  rangeStartButton: document.querySelector("#rangeStartButton"),
+  rangeEndButton: document.querySelector("#rangeEndButton"),
+  fitRangeButton: document.querySelector("#fitRangeButton"),
+  clearRangeButton: document.querySelector("#clearRangeButton"),
+  rangeHint: document.querySelector("#rangeHint"),
 };
 
 const defaultSyncHint = elements.syncHint.textContent;
@@ -102,6 +110,7 @@ const timeline = new SyncTimeline(elements.syncCanvas, {
   onSeek: (seconds) => seekTo(seconds),
   onPinMove: movePin,
   onPinRemove: (index) => removePin(index),
+  onRangeChange: dragRange,
   onViewChange: () => updateZoomUi(),
 });
 let config = createConfig();
@@ -127,7 +136,7 @@ initialize();
 
 function initialize() {
   elements.playPauseButton.addEventListener("click", togglePlayback);
-  elements.restartButton.addEventListener("click", () => seekTo(0));
+  elements.restartButton.addEventListener("click", () => seekTo(videoRange().start));
   elements.sidebarToggle.addEventListener("click", () => setSidebarOpen(elements.app.dataset.sidebar !== "open"));
   elements.previousPageButton.addEventListener("click", () => showPage(-1));
   elements.nextPageButton.addEventListener("click", () => showPage(1));
@@ -186,6 +195,22 @@ function initialize() {
     setSyncHint("Pins cleared. The score plays at its written tempo.");
   });
   elements.pinBarButton.addEventListener("click", pinBarHere);
+  for (const [edge, input, button] of [
+    ["start", elements.rangeStartInput, elements.rangeStartButton],
+    ["end", elements.rangeEndInput, elements.rangeEndButton],
+  ]) {
+    input.addEventListener("change", () => {
+      const seconds = parseTime(input.value);
+      if (seconds === null) {
+        renderRange();
+      } else {
+        setRangeEdge(edge, seconds);
+      }
+    });
+    button.addEventListener("click", () => setRangeEdge(edge, clock.currentTimeSeconds));
+  }
+  elements.fitRangeButton.addEventListener("click", fitRangeToScore);
+  elements.clearRangeButton.addEventListener("click", () => setRange({ start: null, end: null }));
   elements.tapButton.addEventListener("click", (event) => {
     event.currentTarget.blur();
     if (tapping) {
@@ -225,7 +250,9 @@ function initialize() {
 
 function tick(timestampMs) {
   if (clock.state === "playing") {
+    const before = clock.currentTimeSeconds;
     clock.update(timestampMs);
+    stopAtRangeEnd(before);
     requestRender();
   }
   requestAnimationFrame(tick);
@@ -276,6 +303,7 @@ async function engrave() {
     renderPins();
     elements.scoreMeta.textContent = score.title || source.name;
     renderStaffControls();
+    updateSyncControls();
     const shown = score.staves.filter((staff) => !staff.hidden).length;
     const staffCount = shown === score.staves.length ? `${shown} staves` : `${shown} of ${score.staves.length} staves`;
     setStatus(`Engraved ${score.pages.length} page${score.pages.length === 1 ? "" : "s"}, ${staffCount}.`);
@@ -299,6 +327,22 @@ function currentScoreTime() {
 function videoDuration() {
   const scoreEnd = score ? scoreToAudio(pins(), score.model.durationSeconds) : 0;
   return Math.max(0, scoreEnd, audio ? audio.element.duration || 0 : 0);
+}
+
+// The part of the song that goes into the video.
+function videoRange() {
+  return resolveRange(config.video, clock.durationSeconds);
+}
+
+// Playback stops where the video will. Playing on from there is allowed, and
+// tapping along isn't interrupted.
+function stopAtRangeEnd(before) {
+  const { end } = videoRange();
+  if (!tapping && clock.state === "playing" && end < clock.durationSeconds
+    && before < end && clock.currentTimeSeconds >= end) {
+    clock.pause();
+    clock.seek(end);
+  }
 }
 
 // Swaps in a clock for the current audio and duration, keeping the position.
@@ -350,6 +394,11 @@ function togglePlayback() {
       finishTapping();
     }
   } else {
+    const { start } = videoRange();
+    // From the top, or again after the end: begin where the video does.
+    if (clock.state === "idle" && (clock.currentTimeSeconds === 0 || clock.currentTimeSeconds >= clock.durationSeconds)) {
+      clock.seek(start);
+    }
     clock.play();
   }
   requestRender();
@@ -378,10 +427,13 @@ function setConfig(nextConfig, message) {
   const needsEngrave = !score || engravingKey(nextConfig) !== score.engravedFor;
   const styleChanged = styleKey(nextConfig) !== styleKey(config);
   const syncChanged = JSON.stringify(nextConfig.sync) !== JSON.stringify(config.sync);
+  const rangeChanged = JSON.stringify(nextConfig.video) !== JSON.stringify(config.video);
   config = nextConfig;
   if (syncChanged && score) {
     rebuildClock();
     renderPins();
+  } else if (rangeChanged) {
+    updateTimelineData();
   }
   elements.canvas.width = config.canvas.width;
   elements.canvas.height = config.canvas.height;
@@ -627,6 +679,7 @@ async function exportVideo() {
   const controller = new AbortController();
   exporting = controller;
   const title = score.title || source.name;
+  const range = videoRange();
   const startedAt = performance.now();
   elements.exportLabel.textContent = "Cancel";
   elements.downloadLink.hidden = true;
@@ -640,7 +693,8 @@ async function exportVideo() {
       // A copy, so changes made meanwhile don't end up halfway through.
       config: structuredClone(config),
       audioFile: audio?.file ?? null,
-      durationSeconds: videoDuration(),
+      startSeconds: range.start,
+      endSeconds: range.end,
       signal: controller.signal,
       onProgress: (fraction) => {
         const elapsed = (performance.now() - startedAt) / 1000;
@@ -685,12 +739,12 @@ async function recordWebm() {
   const stopped = new Promise((resolve) => recorder.addEventListener("stop", resolve, { once: true }));
 
   clock.pause();
-  clock.seek(0);
+  clock.seek(videoRange().start);
   clock.setSpeed(1);
   await requestRender();
   recorder.start();
   clock.play();
-  setStatus(audioTrack ? "Recording with audio… (plays in real time)" : "Recording… (plays the whole score in real time)");
+  setStatus(audioTrack ? "Recording with audio… (plays in real time)" : "Recording… (plays in real time)");
   await new Promise((resolve) => {
     const check = () => (clock.state === "playing" ? setTimeout(check, 100) : resolve());
     check();
@@ -781,7 +835,11 @@ function handleShortcut(event) {
     togglePlayback();
   } else if (event.key === "Home") {
     event.preventDefault();
-    seekTo(0);
+    seekTo(videoRange().start);
+  } else if (event.code === "KeyI" && elements.app.dataset.mode === "sync" && !event.repeat) {
+    setRangeEdge("start", clock.currentTimeSeconds);
+  } else if (event.code === "KeyO" && elements.app.dataset.mode === "sync" && !event.repeat) {
+    setRangeEdge("end", clock.currentTimeSeconds);
   } else if (event.key === "ArrowLeft" && target !== elements.scrubber) {
     seekTo(clock.currentTimeSeconds - seekStepSeconds);
   } else if (event.key === "ArrowRight" && target !== elements.scrubber) {
@@ -1035,6 +1093,65 @@ function nudgePins(deltaSeconds) {
   setSyncHint(`Shifted every pin ${ms > 0 ? "later" : "earlier"} by ${Math.abs(ms)} ms.`);
 }
 
+// ---- Video range ----
+
+function setRange(range) {
+  const next = normalizeRange(range);
+  // An end at the end of the song is no end at all: it should follow the song.
+  if (next.end !== null && next.end >= clock.durationSeconds - 0.001) {
+    next.end = null;
+  }
+  setConfig(createConfig({ ...config, video: next }));
+}
+
+// Moving one end past the other lets go of the other, as in video editors.
+function setRangeEdge(edge, seconds) {
+  const at = Math.min(Math.max(0, seconds), clock.durationSeconds);
+  const range = { ...config.video, [edge]: at };
+  if (range.end !== null && range.end < (range.start ?? 0) + minRangeSeconds) {
+    range[edge === "start" ? "end" : "start"] = null;
+  }
+  setRange(range);
+}
+
+function fitRangeToScore() {
+  if (!score) {
+    return;
+  }
+  setRange(rangeAroundScore({
+    start: scoreToAudio(pins(), 0),
+    end: scoreToAudio(pins(), score.model.durationSeconds),
+    durationSeconds: clock.durationSeconds,
+  }));
+  seekTo(videoRange().start);
+}
+
+// Live preview while a handle is dragged; `commit` once it is dropped.
+function dragRange(range, commit) {
+  if (commit) {
+    setRange(range);
+  } else {
+    renderRange(range);
+  }
+}
+
+function renderRange(range = videoRange()) {
+  const duration = clock.durationSeconds;
+  const trimmed = range.start > 0 || range.end < duration;
+  elements.rangeStartInput.value = formatTime(range.start, 2);
+  elements.rangeEndInput.value = formatTime(range.end, 2);
+  elements.clearRangeButton.hidden = !trimmed;
+  elements.fitRangeButton.disabled = !score;
+  elements.rangeHint.textContent = trimmed
+    ? `The video will be ${formatTime(range.end - range.start)} long.`
+    : "Exports the whole song. If the score covers only part of it, sync first, then fit.";
+  elements.exportButton.title = trimmed
+    ? `Exports ${formatTime(range.start)} to ${formatTime(range.end)} of the song`
+    : "";
+  elements.scrubber.style.setProperty("--range-start", `${duration ? (range.start / duration) * 100 : 0}%`);
+  elements.scrubber.style.setProperty("--range-end", `${duration ? (range.end / duration) * 100 : 100}%`);
+}
+
 function updateTimelineData() {
   timeline.setData({
     duration: clock.durationSeconds,
@@ -1042,9 +1159,11 @@ function updateTimelineData() {
     bars: score?.grid.bars ?? [],
     beats: score?.grid.beats ?? [],
     pins: pins(),
+    range: videoRange(),
     toAudio: (seconds) => scoreToAudio(pins(), seconds),
   });
   elements.syncEmpty.hidden = Boolean(audio);
+  renderRange();
   updateZoomUi();
 }
 

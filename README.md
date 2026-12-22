@@ -33,11 +33,20 @@ Nothing is matched to notes by distance, so beams, ties, slurs, ledger lines and
 
 Load the song with **Load audio** (or drop it on the preview). The score is placed in the recording with **pins**, each tying a point in the score to a time in the song. Between pins the score is stretched evenly; past the last pin the tempo it had carries on.
 
-- **Tap along:** set **Bar**, choose **Tap every** beat or bar, press **Tap from bar**, then press <kbd>T</kbd> on each beat while the song plays. <kbd>Esc</kbd> or pausing finishes. Taps are smoothed, and a skipped tap is taken as a missed beat, not a tempo drop. Re-tapping a stretch replaces only the pins inside it.
-- **Pin by hand:** pause where a bar starts in the song, set **Bar**, and press **Pin bar here**. One pin is a plain offset; two or more also match the song's tempo.
+- **Tap along:** set **Start at bar**, choose **Tap every** beat or bar, press **Start tapping**, then press <kbd>T</kbd> on each beat while the song plays. <kbd>Esc</kbd> or pausing finishes. Taps are smoothed, and a skipped tap is taken as a missed beat, not a tempo drop. Re-tapping a stretch replaces only the pins inside it.
+- **Pin by hand:** pause where a bar starts in the song, set **Start at bar**, and press **Pin bar here**. One pin is a plain offset; two or more also match the song's tempo.
 - **Adjust:** pins show as markers on the waveform. Drag one to move it, double-click to remove it.
 
 Pins are saved in the config (`sync.pins`), so `npm run export -- --config` renders the same timing.
+
+### Exporting part of a song
+
+When the score covers only part of the recording, trim the video under **Video range** in the Sync tab:
+
+- **Fit to score** keeps the part the score covers, plus a second on either side. Sync first, since the pins decide where that is.
+- Or set the ends yourself: drag the blue handles at the top of the timeline, type a time, or press <kbd>I</kbd> and <kbd>O</kbd> to start and end at the playhead.
+
+Playback stops where the video will end; press play again to carry on. The range is saved in the config (`video.start` and `video.end`, in seconds of the song), so project files and the command line use it too. `--start` and `--end` override it.
 
 ## Saving
 

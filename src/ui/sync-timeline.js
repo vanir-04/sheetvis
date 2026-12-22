@@ -1,44 +1,53 @@
 // The Sync tab's timeline: waveform, the score's bars and beats placed in the
 // recording through the sync pins, the pins themselves and the playhead, on
-// one canvas. Zoom with Ctrl/⌘ + wheel or the buttons, scroll with the wheel.
+// one canvas. The ends of the video range are handles in the ruler, and the
+// part left out of the video is dimmed. Zoom with Ctrl/⌘ + wheel or the buttons, scroll with the wheel.
+
+import { minRangeSeconds } from "../core/range.js";
 
 const rulerHeight = 20;
 const pinHitRadius = 6;
 const minVisibleSeconds = 2;
+const handleWidth = 8;
 
 export class SyncTimeline {
-  constructor(canvas, { onSeek, onPinMove, onPinRemove, onViewChange } = {}) {
+  constructor(canvas, { onSeek, onPinMove, onPinRemove, onRangeChange, onViewChange } = {}) {
     this.canvas = canvas;
     this.context = canvas.getContext("2d");
-    this.callbacks = { onSeek, onPinMove, onPinRemove, onViewChange };
+    this.callbacks = { onSeek, onPinMove, onPinRemove, onRangeChange, onViewChange };
     this.duration = 0;
     this.peaks = null;
     this.bars = [];
     this.beats = [];
     this.pins = [];
+    this.range = { start: 0, end: 0 };
     this.time = 0;
     // Visible window, in seconds of audio time.
     this.viewStart = 0;
     this.viewSeconds = 0;
     this.follow = true;
     this.hoverPin = -1;
+    this.hoverHandle = null;
     this.drag = null;
     this.colors = readColors();
 
     canvas.addEventListener("wheel", (event) => this.handleWheel(event), { passive: false });
     canvas.addEventListener("pointerdown", (event) => this.handlePointerDown(event));
     canvas.addEventListener("pointermove", (event) => this.handlePointerMove(event));
-    canvas.addEventListener("pointerleave", () => this.setHover(-1));
+    canvas.addEventListener("pointerleave", () => this.setHover(-1, null));
     canvas.addEventListener("dblclick", (event) => this.handleDoubleClick(event));
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
   // bars/beats are in score time; toAudio maps them into the recording.
-  setData({ duration, peaks, bars, beats, pins, toAudio }) {
+  setData({ duration, peaks, bars, beats, pins, range, toAudio }) {
     const fitted = this.viewSeconds === 0 || this.viewSeconds >= this.duration - 1e-6;
     this.duration = Math.max(0, duration);
     this.peaks = peaks;
     this.pins = pins;
+    if (this.drag?.kind !== "range") {
+      this.range = { ...range };
+    }
     this.bars = bars.map((bar) => ({ label: bar.label, time: toAudio(bar.time) }));
     this.beats = beats.map((beat) => ({ beat: beat.beat, time: toAudio(beat.time) }));
     if (fitted) {
@@ -111,6 +120,10 @@ export class SyncTimeline {
     return event.clientX - this.canvas.getBoundingClientRect().left;
   }
 
+  localY(event) {
+    return event.clientY - this.canvas.getBoundingClientRect().top;
+  }
+
   pinAt(x) {
     let best = -1;
     let bestDistance = pinHitRadius;
@@ -122,6 +135,19 @@ export class SyncTimeline {
       }
     });
     return best;
+  }
+
+  // The handles sit inside the range, so they stay reachable at the edges.
+  handleAt(x, y) {
+    if (y > rulerHeight || this.duration <= 0) {
+      return null;
+    }
+    const start = this.xOf(this.range.start);
+    const end = this.xOf(this.range.end);
+    if (x >= end - handleWidth - 2 && x <= end + 4) {
+      return "end";
+    }
+    return x >= start - 4 && x <= start + handleWidth + 2 ? "start" : null;
   }
 
   // ---- Input ----
@@ -147,9 +173,12 @@ export class SyncTimeline {
       return;
     }
     const x = this.localX(event);
-    const index = this.pinAt(x);
+    const handle = this.handleAt(x, this.localY(event));
+    const index = handle ? -1 : this.pinAt(x);
     this.canvas.setPointerCapture(event.pointerId);
-    if (index >= 0) {
+    if (handle) {
+      this.drag = { kind: "range", handle, offset: x - this.xOf(this.range[handle]), moved: false };
+    } else if (index >= 0) {
       const pin = this.pins[index];
       this.drag = {
         kind: "pin",
@@ -169,6 +198,8 @@ export class SyncTimeline {
       this.drag = null;
       if (drag?.kind === "pin" && Math.abs(drag.audio - drag.original) > 1e-4) {
         this.callbacks.onPinMove?.(drag.index, drag.audio, true);
+      } else if (drag?.kind === "range" && drag.moved) {
+        this.callbacks.onRangeChange?.({ ...this.range }, true);
       }
       this.draw();
     };
@@ -179,11 +210,21 @@ export class SyncTimeline {
   handlePointerMove(event) {
     const x = this.localX(event);
     if (!this.drag) {
-      this.setHover(this.pinAt(x));
+      const handle = this.handleAt(x, this.localY(event));
+      this.setHover(handle ? -1 : this.pinAt(x), handle);
       return;
     }
     if (this.drag.kind === "seek") {
       this.callbacks.onSeek?.(this.timeAt(x));
+    } else if (this.drag.kind === "range") {
+      const { handle, offset } = this.drag;
+      const time = this.timeAt(x - offset);
+      this.drag.moved = true;
+      this.range[handle] = handle === "start"
+        ? Math.min(time, this.range.end - minRangeSeconds)
+        : Math.max(time, this.range.start + minRangeSeconds);
+      this.callbacks.onRangeChange?.({ ...this.range }, false);
+      this.draw();
     } else {
       const audio = clamp(this.timeAt(x - this.drag.offset), this.drag.lower, this.drag.upper);
       this.drag.audio = audio;
@@ -192,16 +233,17 @@ export class SyncTimeline {
   }
 
   handleDoubleClick(event) {
-    const index = this.pinAt(this.localX(event));
+    const index = this.handleAt(this.localX(event), this.localY(event)) ? -1 : this.pinAt(this.localX(event));
     if (index >= 0) {
       this.callbacks.onPinRemove?.(index);
     }
   }
 
-  setHover(index) {
-    if (index !== this.hoverPin) {
+  setHover(index, handle) {
+    if (index !== this.hoverPin || handle !== this.hoverHandle) {
       this.hoverPin = index;
-      this.canvas.style.cursor = index >= 0 ? "ew-resize" : "";
+      this.hoverHandle = handle;
+      this.canvas.style.cursor = index >= 0 || handle ? "ew-resize" : "";
       this.draw();
     }
   }
@@ -232,6 +274,7 @@ export class SyncTimeline {
     this.drawWaveform(waveTop, waveHeight);
     this.drawGrid(waveTop, height);
     this.drawPins(waveTop, height);
+    this.drawRange(height);
 
     // Playhead.
     const playheadX = Math.round(this.xOf(this.time)) + 0.5;
@@ -317,6 +360,32 @@ export class SyncTimeline {
     });
   }
 
+  drawRange(bottom) {
+    const context = this.context;
+    const width = this.cssWidth;
+    const start = this.xOf(this.range.start);
+    const end = this.xOf(this.range.end);
+    context.fillStyle = this.colors.outside;
+    if (start > 0) {
+      context.fillRect(0, 0, Math.min(start, width), bottom);
+    }
+    if (end < width) {
+      context.fillRect(Math.max(0, end), 0, width - Math.max(0, end), bottom);
+    }
+    for (const [handle, x, left] of [["start", start, start], ["end", end, end - handleWidth]]) {
+      if (x < -handleWidth || x > width + handleWidth) {
+        continue;
+      }
+      const active = this.hoverHandle === handle || this.drag?.handle === handle;
+      context.fillStyle = active ? this.colors.rangeActive : this.colors.range;
+      context.fillRect(left, 0, handleWidth, rulerHeight);
+      context.fillRect(handle === "start" ? x : x - 1, 0, 1, bottom);
+      // Grip.
+      context.fillStyle = "rgba(255, 255, 255, 0.75)";
+      context.fillRect(left + handleWidth / 2 - 0.5, 6, 1, rulerHeight - 12);
+    }
+  }
+
   drawPins(top, bottom) {
     const context = this.context;
     this.pins.forEach((pin, index) => {
@@ -359,6 +428,9 @@ function readColors() {
     bar: "rgba(255, 255, 255, 0.14)",
     barStrong: "rgba(255, 255, 255, 0.28)",
     pin: read("--pin", "#f0b45b"),
+    range: read("--accent", "#5b8def"),
+    rangeActive: read("--accent-hover", "#6f9cf3"),
+    outside: "rgba(14, 15, 17, 0.68)",
   };
 }
 

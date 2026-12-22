@@ -105,7 +105,7 @@
           <div class="sync-timeline">
             <div class="sync-toolbar">
               <span class="time"><span id="syncCurrentTime">0:00.0</span> <span class="time-total">/ <span id="syncTotalTime">0:00.0</span></span></span>
-              <span class="toolbar-hint">Wheel to scroll · Ctrl + wheel to zoom · drag pins · double-click a pin to remove it</span>
+              <span class="toolbar-hint">Wheel to scroll · Ctrl + wheel to zoom · drag pins, or the blue handles to trim the video · double-click a pin to remove it</span>
               <div class="toolbar-buttons">
                 <label class="toggle"><input id="followInput" type="checkbox" checked><span>Follow</span></label>
                 <button id="zoomOutButton" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">
@@ -200,6 +200,29 @@
               <span class="nudge-unit">ms</span>
             </div>
             <p class="hint">If the notes land consistently early or late, shift everything at once.</p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Video range</h2>
+              <button id="clearRangeButton" class="text-button" type="button" hidden>Whole song</button>
+            </div>
+            <div class="row">
+              <label for="rangeStartInput">Start</label>
+              <div class="range-field">
+                <input id="rangeStartInput" class="number" type="text" inputmode="decimal" autocomplete="off">
+                <button id="rangeStartButton" class="button button-small" type="button" title="Start the video at the playhead (I)">Set here</button>
+              </div>
+            </div>
+            <div class="row">
+              <label for="rangeEndInput">End</label>
+              <div class="range-field">
+                <input id="rangeEndInput" class="number" type="text" inputmode="decimal" autocomplete="off">
+                <button id="rangeEndButton" class="button button-small" type="button" title="End the video at the playhead (O)">Set here</button>
+              </div>
+            </div>
+            <button id="fitRangeButton" class="button range-fit" type="button" title="Trim the video to the part of the song the score covers">Fit to score</button>
+            <p id="rangeHint" class="hint"></p>
           </section>
 
           <section class="panel panel-grow">

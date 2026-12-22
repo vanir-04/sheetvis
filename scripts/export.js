@@ -8,6 +8,7 @@ import { createConfig, frameOptions } from "../src/config/schema.js";
 import { engraveScore } from "../src/core/engrave.js";
 import { createFrame } from "../src/core/frame.js";
 import { readProjectFile } from "../src/core/project-file.js";
+import { resolveRange } from "../src/core/range.js";
 import { audioToScore, scoreToAudio } from "../src/core/sync.js";
 import { createFfmpegArgs, createFramePlan, frameFilename, normalizeExportFormat } from "../src/export/ffmpeg.js";
 import { PixelRenderer } from "../src/export/pixel-renderer.js";
@@ -43,9 +44,14 @@ async function main() {
     console.warn("Ignoring --audio-offset: the config's sync pins already place the score in the audio.");
     args.audioOffset = 0;
   }
-  const videoDuration = scoreToAudio(pins, model.durationSeconds);
-  const startSeconds = Math.max(0, Number(args.start) || 0);
-  const endSeconds = Math.min(videoDuration, Number(args.end) || videoDuration);
+  // The config's range may run past the score, into the rest of the song.
+  const scoreEnd = scoreToAudio(pins, model.durationSeconds);
+  const range = resolveRange(config.video, Math.max(scoreEnd, config.video.end ?? 0));
+  const startSeconds = args.start === undefined ? range.start : Math.max(0, Number(args.start) || 0);
+  const endSeconds = Math.min(Math.max(scoreEnd, range.end), Number(args.end) || range.end);
+  if (endSeconds <= startSeconds) {
+    throw new Error(`Nothing to render: the video would start at ${startSeconds}s and end at ${endSeconds}s.`);
+  }
   const frames = createFramePlan({ fps, startSeconds, endSeconds });
   const renderer = new PixelRenderer({ pages, config });
   const options = frameOptions(config);
@@ -216,8 +222,9 @@ Options:
                           ignored when the config has sync pins
   --config <file>         JSON config overrides (same shape as the app's Advanced JSON)
   --fps <number>          Frames per second (default: config canvas.fps)
-  --start <secs>          Render from this video time
-  --end <secs>            Render up to this video time
+  --start <secs>          Start the video at this time in the song (default: the
+                          video range in the config, else the beginning)
+  --end <secs>            End the video at this time in the song
   --format <mp4|webm>     Inferred from the output extension by default
   --ffmpeg <path>         ffmpeg executable (default: tools/ffmpeg/bin, then PATH)
   --frames-dir <dir>      Write PNG frames instead of running ffmpeg

@@ -1,3 +1,4 @@
+import { normalizeRange } from "../core/range.js";
 import { normalizePins } from "../core/sync.js";
 
 export const defaultConfig = {
@@ -34,6 +35,12 @@ export const defaultConfig = {
     // Empty = the score plays at its notated tempo from audio time 0.
     pins: [],
   },
+  // The part of the song to export, in seconds of audio time. null = from the
+  // start / to the end.
+  video: {
+    start: null,
+    end: null,
+  },
 };
 
 export function createConfig(overrides = {}) {
@@ -46,6 +53,7 @@ export function createConfig(overrides = {}) {
     reveal: { ...defaultConfig.reveal, ...overrides.reveal },
     playback: { ...defaultConfig.playback, ...overrides.playback },
     sync: { pins: normalizePins(overrides.sync?.pins ?? defaultConfig.sync.pins) },
+    video: normalizeRange(overrides.video),
   };
 }
 

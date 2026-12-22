@@ -20,8 +20,9 @@ export class ExportCanceled extends Error {}
 
 // Renders the video in the browser, frame by frame rather than in real time,
 // so no frame is ever dropped. Returns { blob, silent }: silent when the
-// browser had no way to encode the audio.
-export async function exportMp4({ pages, model, config, audioFile, durationSeconds, signal, onProgress }) {
+// browser had no way to encode the audio. startSeconds and endSeconds are the
+// part of the song to export, in audio time.
+export async function exportMp4({ pages, model, config, audioFile, startSeconds = 0, endSeconds, signal, onProgress }) {
   const { fps } = config.canvas;
   // H.264 needs even dimensions.
   const width = Math.max(2, Math.floor(config.canvas.width / 2) * 2);
@@ -33,7 +34,9 @@ export async function exportMp4({ pages, model, config, audioFile, durationSecon
   if (!videoCodec) {
     throw new Error(`this browser can't encode ${width}×${height} video`);
   }
-  const sound = audioFile ? await decodeAudio(audioFile) : null;
+  const decoded = audioFile ? await decodeAudio(audioFile) : null;
+  // A range after the end of the recording has no sound to add.
+  const sound = decoded && decoded.duration > startSeconds ? decoded : null;
   const audioCodec = sound && await getFirstEncodableAudioCodec(["aac", "opus"], {
     numberOfChannels: sound.numberOfChannels, sampleRate, quality: QUALITY_HIGH,
   });
@@ -56,8 +59,8 @@ export async function exportMp4({ pages, model, config, audioFile, durationSecon
   try {
     await output.start();
     const options = frameOptions(config);
-    const frames = createFramePlan({ fps, endSeconds: durationSeconds });
-    let audioSecond = 0;
+    const frames = createFramePlan({ fps, startSeconds, endSeconds });
+    let audioSecond = startSeconds;
     let lastPause = performance.now();
 
     for (const { index, timeSeconds } of frames) {
@@ -66,7 +69,7 @@ export async function exportMp4({ pages, model, config, audioFile, durationSecon
       }
       // Keep the sound level with the picture, a second at a time.
       if (soundtrack && timeSeconds >= audioSecond) {
-        const chunk = sliceAudio(sound, audioSecond, Math.min(audioSecond + 1, durationSeconds));
+        const chunk = sliceAudio(sound, audioSecond, Math.min(audioSecond + 1, endSeconds));
         if (chunk) {
           await soundtrack.add(chunk);
         }
