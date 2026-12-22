@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
+    "mediabunny": "^1.66.8",
     "verovio": "^6.2.0"
   },
   "devDependencies": {

@@ -12,7 +12,6 @@
   --accent: #5b8def;
   --accent-hover: #6f9cf3;
   --accent-soft: rgb(91 141 239 / 16%);
-  --record: #ef5b5b;
   --pin: #f0b45b;
   --wave: #3d4f6e;
   --radius: 8px;
@@ -195,10 +194,6 @@ h2 {
   border-color: transparent;
   background: transparent;
   color: var(--text-muted);
-}
-
-.icon-record {
-  color: var(--record);
 }
 
 .icon-button {

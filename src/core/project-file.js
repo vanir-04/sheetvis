@@ -76,8 +76,12 @@ export async function readProjectFile(bytes) {
   };
 }
 
-// A file name that is safe on every system.
 export function projectFilename(title) {
+  return safeFilename(title, projectExtension);
+}
+
+// A file name that is safe on every system.
+export function safeFilename(title, extension) {
   const base = String(title ?? "")
     .replace(/\.(xml|musicxml|mxl)$/i, "")
     .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, " ")
@@ -85,7 +89,7 @@ export function projectFilename(title) {
     .trim()
     .replace(/[. ]+$/, "")
     .slice(0, 100);
-  return `${base || "Untitled"}${projectExtension}`;
+  return `${base || "Untitled"}${extension}`;
 }
 
 function extensionOf(name) {

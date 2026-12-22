@@ -2,7 +2,7 @@ import demoScore from "../../tests/fixtures/stress-band.musicxml?raw";
 import { createConfig, engravingKey, frameOptions, staffColor, styleKey } from "../config/schema.js";
 import { engraveScore } from "../core/engrave.js";
 import { createFrame, viewModes } from "../core/frame.js";
-import { createProjectFile, projectFilename, readProjectFile } from "../core/project-file.js";
+import { createProjectFile, projectFilename, readProjectFile, safeFilename } from "../core/project-file.js";
 import { audioToScore, mergePins, pinsFromTaps, scoreToAudio, setPin } from "../core/sync.js";
 import { AudioClock, PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
@@ -47,7 +47,8 @@ const elements = {
   configEditor: document.querySelector("#configEditor"),
   applyConfigButton: document.querySelector("#applyConfigButton"),
   resetConfigButton: document.querySelector("#resetConfigButton"),
-  recordButton: document.querySelector("#recordButton"),
+  exportButton: document.querySelector("#exportButton"),
+  exportLabel: document.querySelector("#exportLabel"),
   downloadLink: document.querySelector("#downloadLink"),
   currentTime: document.querySelector("#currentTime"),
   totalTime: document.querySelector("#totalTime"),
@@ -93,6 +94,8 @@ const defaultSyncHint = elements.syncHint.textContent;
 const sidebarStorageKey = "sheetvis.sidebar";
 const modeStorageKey = "sheetvis.mode";
 const seekStepSeconds = 5;
+// Older browsers have no video encoder and record in real time instead.
+const canExportMp4 = typeof VideoEncoder !== "undefined";
 
 const renderer = new CanvasRenderer(elements.canvas);
 const timeline = new SyncTimeline(elements.syncCanvas, {
@@ -115,6 +118,8 @@ let storageOk = false;
 let saveTimer = null;
 let saving = Promise.resolve();
 let savedAudioHash = null;
+// Cancels the MP4 export in progress, if any.
+let exporting = null;
 let renderInFlight = false;
 let renderAgain = false;
 
@@ -141,7 +146,15 @@ function initialize() {
   }
   elements.applyConfigButton.addEventListener("click", applyConfigFromEditor);
   elements.resetConfigButton.addEventListener("click", () => setConfig(createConfig(), "Config reset."));
-  elements.recordButton.addEventListener("click", recordWebm);
+  elements.exportButton.addEventListener("click", startExport);
+  if (!canExportMp4) {
+    elements.exportLabel.textContent = "Record WebM";
+  }
+  window.addEventListener("beforeunload", (event) => {
+    if (exporting) {
+      event.preventDefault();
+    }
+  });
   elements.showAllStavesButton.addEventListener("click", () => setConfig(createConfig({ ...config, hiddenStaves: [] })));
   elements.fileInput.addEventListener("change", () => {
     const file = elements.fileInput.files?.[0];
@@ -596,14 +609,70 @@ async function openScore(nextSource, data, { type = "", offerPrevious = true, im
   return engraved;
 }
 
-// Real-time capture of the preview canvas. For frame-exact video with audio,
-// use the command-line exporter (npm run export).
+function startExport() {
+  if (exporting) {
+    exporting.abort();
+  } else if (canExportMp4) {
+    exportVideo();
+  } else {
+    recordWebm();
+  }
+}
+
+async function exportVideo() {
+  if (!score) {
+    return;
+  }
+  const controller = new AbortController();
+  exporting = controller;
+  const title = score.title || source.name;
+  const startedAt = performance.now();
+  elements.exportLabel.textContent = "Cancel";
+  elements.downloadLink.hidden = true;
+  setStatus("Preparing the video…");
+  try {
+    // Loaded on demand to keep the page itself light.
+    const { exportMp4 } = await import("../export/mp4.js");
+    const { blob, silent } = await exportMp4({
+      pages: score.pages,
+      model: score.model,
+      // A copy, so changes made meanwhile don't end up halfway through.
+      config: structuredClone(config),
+      audioFile: audio?.file ?? null,
+      durationSeconds: videoDuration(),
+      signal: controller.signal,
+      onProgress: (fraction) => {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        const left = elapsed > 2 ? `, about ${formatTime((elapsed / fraction) * (1 - fraction), 0)} left` : "";
+        setStatus(`Exporting ${Math.floor(fraction * 100)}%${left}`);
+      },
+    });
+    offerDownload(blob, safeFilename(title, ".mp4"));
+    elements.downloadLink.click();
+    setStatus(`Exported ${elements.downloadLink.download} (${formatSize(blob.size)})${
+      silent ? ", without sound: this browser can't encode audio" : ""}.`);
+  } catch (error) {
+    setStatus(controller.signal.aborted ? "Export canceled." : `Could not export: ${error.message}`);
+  } finally {
+    exporting = null;
+    elements.exportLabel.textContent = "Export MP4";
+  }
+}
+
+function offerDownload(blob, name) {
+  URL.revokeObjectURL(elements.downloadLink.href);
+  elements.downloadLink.href = URL.createObjectURL(blob);
+  elements.downloadLink.download = name;
+  elements.downloadLink.hidden = false;
+}
+
+// Real-time capture of the preview, for browsers that can't encode video.
 async function recordWebm() {
   if (!score || typeof MediaRecorder === "undefined" || !elements.canvas.captureStream) {
     setStatus("Recording is not supported in this browser. Use npm run export instead.");
     return;
   }
-  elements.recordButton.disabled = true;
+  elements.exportButton.disabled = true;
   const stream = elements.canvas.captureStream(config.canvas.fps);
   const audioTrack = audio?.element.captureStream?.().getAudioTracks()[0];
   if (audioTrack) {
@@ -628,10 +697,8 @@ async function recordWebm() {
   recorder.stop();
   await stopped;
 
-  elements.downloadLink.href = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-  elements.downloadLink.download = "sheetvis.webm";
-  elements.downloadLink.hidden = false;
-  elements.recordButton.disabled = false;
+  offerDownload(new Blob(chunks, { type: "video/webm" }), "sheetvis.webm");
+  elements.exportButton.disabled = false;
   clock.setSpeed(elements.speedSelect.value);
   setStatus("Recording ready.");
 }
@@ -1428,5 +1495,5 @@ function formatTime(seconds, decimals = 1) {
   const absolute = Math.abs(seconds);
   const minutes = Math.floor(absolute / 60);
   const remaining = absolute - minutes * 60;
-  return `${sign}${minutes}:${remaining.toFixed(decimals).padStart(3 + decimals, "0")}`;
+  return `${sign}${minutes}:${remaining.toFixed(decimals).padStart(decimals > 0 ? 3 + decimals : 2, "0")}`;
 }

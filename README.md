@@ -21,7 +21,7 @@ Song: "It's All Nothing Till It's Everything" by KNOWER.
 - Reveals the music note by note, with every staff following its own rhythm and a short fade on each new note.
 - Page view and scroll view; a system taller than the screen is pinned to its top staff.
 - Per-staff colours, notation size, measures per page and fade length.
-- Frame-exact MP4/WebM export from the command line, with an optional audio track.
+- Frame-exact MP4 export with sound, in the browser or from the command line.
 
 ## How the reveal works
 
@@ -67,6 +67,10 @@ npm run build
 `tests/fixtures/stress-band.musicxml` is an original band score used as the demo and as a regression test. Regenerate it with `node scripts/make-stress-score.js`.
 
 ## Export
+
+**Export MP4** in the app renders the whole song, with sound, at the size and frame rate in the config (1920×1080 at 60 fps by default). It uses the browser's own video encoder, so there is nothing to install and nothing is uploaded. It works frame by frame, usually faster than real time, and never drops frames. Browsers without a video encoder fall back to a real-time WebM recording.
+
+### Command line
 
 Uses `tools/ffmpeg/bin/ffmpeg.exe` when present, otherwise `ffmpeg` on PATH.
 
