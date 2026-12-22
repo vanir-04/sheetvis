@@ -559,6 +559,56 @@ h2 {
   min-height: 32px;
 }
 
+.staff-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.staff-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staff-row .icon-button {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.staff-row[data-hidden] .staff-name {
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+
+.staff-row[data-hidden] .swatch {
+  opacity: 0.3;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.text-button:hover {
+  color: var(--accent-hover);
+}
+
 .staff-number {
   display: inline-block;
   min-width: 22px;

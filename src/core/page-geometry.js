@@ -163,7 +163,9 @@ function collectSystems(records, offset) {
   const systems = new Map();
   for (const record of records.values()) {
     if (record.cls === "system") {
-      systems.set(record.id, { id: record.id, staves: new Map() });
+      systems.set(record.id, { id: record.id, staves: new Map(), measureIds: [] });
+    } else if (record.cls === "measure" && record.system) {
+      systems.get(record.system.id)?.measureIds.push(record.id);
     }
   }
 
@@ -181,7 +183,7 @@ function collectSystems(records, offset) {
     .filter((system) => system.staves.size > 0)
     .map((system) => {
       const staves = [...system.staves.values()].sort((a, b) => a.top - b.top);
-      return { id: system.id, ...staves.reduce((box, staff) => union(box, staff)), staves };
+      return { id: system.id, ...staves.reduce((box, staff) => union(box, staff)), staves, measureIds: system.measureIds };
     });
 }
 

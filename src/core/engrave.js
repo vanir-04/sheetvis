@@ -1,5 +1,7 @@
 import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
+import { hasStrayLastLine, systemBarCounts, widenSteps } from "./breaks.js";
+import { removeStaves } from "./mei.js";
 import { normalizeMusicXml } from "./musicxml.js";
 import { parsePageSvg } from "./page-geometry.js";
 import { decodeEntities, readAttributes, scanTags } from "./svg-tags.js";
@@ -53,19 +55,61 @@ export async function engraveScore({ musicXml, mxlBuffer, config }) {
     throw new Error("Verovio could not read this file.");
   }
 
+  // Labels and title come from the full score, so hidden staves can still be
+  // listed (and shown again). Hiding re-engraves without them.
+  const fullMei = toolkit.getMEI();
+  const allStaves = readStaffLabels(fullMei);
+  const hidden = new Set(config.hiddenStaves.filter((n) => allStaves.some((staff) => staff.n === n)));
+  if (hidden.size > 0 && hidden.size < allStaves.length) {
+    toolkit.setOptions({ inputFrom: "mei" });
+    if (!toolkit.loadData(removeStaves(fullMei, hidden))) {
+      throw new Error("Verovio could not engrave the remaining staves.");
+    }
+  } else {
+    hidden.clear();
+  }
+
+  let pages = renderPages(toolkit);
+  // With bars per page set, the user controls the layout.
+  if (!(Number(config.score.measuresPerPage) > 0) && hasStrayLastLine(pages)) {
+    pages = widenToAbsorbStrayLine(toolkit, config, pages);
+  }
   const timemap = toolkit.renderToTimemap({ includeRests: true, includeMeasures: true });
+
+  return {
+    pages,
+    model: buildRevealModel({ pages, timemap }),
+    staves: allStaves.map((staff) => ({ ...staff, hidden: hidden.has(staff.n) })),
+    title: readTitle(fullMei),
+  };
+}
+
+function widenToAbsorbStrayLine(toolkit, config, pages) {
+  const base = verovioOptions(config);
+  const lines = systemBarCounts(pages).length;
+  for (const factor of widenSteps) {
+    // Keep the page's aspect ratio so it still fills the frame.
+    toolkit.setOptions({
+      pageWidth: Math.round(base.pageWidth * factor),
+      pageHeight: Math.round(base.pageHeight * factor),
+    });
+    toolkit.redoLayout();
+    const widened = renderPages(toolkit);
+    if (systemBarCounts(widened).length < lines && !hasStrayLastLine(widened)) {
+      return widened;
+    }
+  }
+  toolkit.setOptions({ pageWidth: base.pageWidth, pageHeight: base.pageHeight });
+  toolkit.redoLayout();
+  return pages;
+}
+
+function renderPages(toolkit) {
   const pages = [];
   for (let pageNumber = 1; pageNumber <= toolkit.getPageCount(); pageNumber += 1) {
     pages.push(parsePageSvg(toolkit.renderToSVG(pageNumber)));
   }
-
-  const mei = toolkit.getMEI();
-  return {
-    pages,
-    model: buildRevealModel({ pages, timemap }),
-    staves: readStaffLabels(mei),
-    title: readTitle(mei),
-  };
+  return pages;
 }
 
 export function readStaffLabels(mei) {

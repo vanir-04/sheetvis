@@ -16,6 +16,8 @@ export const defaultConfig = {
   },
   // Map of staff number to colour, e.g. { "3": "#d0302a" }.
   staffColors: {},
+  // Staff numbers left out of the engraving entirely; the rest re-space.
+  hiddenStaves: [],
   view: {
     mode: "page",
   },
@@ -32,10 +34,16 @@ export function createConfig(overrides = {}) {
     canvas: { ...defaultConfig.canvas, ...overrides.canvas },
     score: { ...defaultConfig.score, ...overrides.score },
     staffColors: { ...defaultConfig.staffColors, ...overrides.staffColors },
+    hiddenStaves: normalizeStaffList(overrides.hiddenStaves ?? defaultConfig.hiddenStaves),
     view: { ...defaultConfig.view, ...overrides.view },
     reveal: { ...defaultConfig.reveal, ...overrides.reveal },
     playback: { ...defaultConfig.playback, ...overrides.playback },
   };
+}
+
+function normalizeStaffList(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+    .sort((a, b) => a - b);
 }
 
 export function staffColor(config, staffN) {
@@ -58,5 +66,11 @@ export function styleKey(config) {
 
 // Settings that need Verovio to engrave again.
 export function engravingKey(config) {
-  return JSON.stringify([config.canvas.width, config.canvas.height, config.score.scale, config.score.measuresPerPage]);
+  return JSON.stringify([
+    config.canvas.width,
+    config.canvas.height,
+    config.score.scale,
+    config.score.measuresPerPage,
+    config.hiddenStaves,
+  ]);
 }

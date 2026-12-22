@@ -26,6 +26,7 @@ const elements = {
   scaleInput: document.querySelector("#scaleInput"),
   measuresPerPageInput: document.querySelector("#measuresPerPageInput"),
   staffControls: document.querySelector("#staffControls"),
+  showAllStavesButton: document.querySelector("#showAllStavesButton"),
   configEditor: document.querySelector("#configEditor"),
   applyConfigButton: document.querySelector("#applyConfigButton"),
   resetConfigButton: document.querySelector("#resetConfigButton"),
@@ -73,6 +74,7 @@ function initialize() {
   elements.applyConfigButton.addEventListener("click", applyConfigFromEditor);
   elements.resetConfigButton.addEventListener("click", () => setConfig(createConfig(), "Config reset."));
   elements.recordButton.addEventListener("click", recordWebm);
+  elements.showAllStavesButton.addEventListener("click", () => setConfig(createConfig({ ...config, hiddenStaves: [] })));
   elements.fileInput.addEventListener("change", () => {
     const file = elements.fileInput.files?.[0];
     elements.fileInput.value = "";
@@ -150,7 +152,9 @@ async function engrave() {
     elements.totalTime.textContent = formatTime(score.model.durationSeconds);
     elements.scoreMeta.textContent = score.title || source.name;
     renderStaffControls();
-    setStatus(`Engraved ${score.pages.length} page${score.pages.length === 1 ? "" : "s"}, ${score.staves.length} staves.`);
+    const shown = score.staves.filter((staff) => !staff.hidden).length;
+    const staffCount = shown === score.staves.length ? `${shown} staves` : `${shown} of ${score.staves.length} staves`;
+    setStatus(`Engraved ${score.pages.length} page${score.pages.length === 1 ? "" : "s"}, ${staffCount}.`);
     requestRender();
   } catch (error) {
     setStatus(`Could not engrave ${source.name}: ${error.message}`);
@@ -276,28 +280,64 @@ function renderStaffControls() {
     counts.set(staff.label, (counts.get(staff.label) ?? 0) + 1);
   }
   const seen = new Map();
+  const hidden = new Set(config.hiddenStaves);
+  const visibleCount = staves.filter((staff) => !hidden.has(staff.n)).length;
+
   elements.staffControls.replaceChildren(...staves.map((staff) => {
     const index = (seen.get(staff.label) ?? 0) + 1;
     seen.set(staff.label, index);
     const name = counts.get(staff.label) > 1 ? `${staff.label} ${index}` : staff.label;
+    const isHidden = hidden.has(staff.n);
 
-    const label = document.createElement("label");
-    label.className = "row";
-    const text = document.createElement("span");
+    const row = document.createElement("div");
+    row.className = "staff-row";
+    row.dataset.staff = String(staff.n);
+    if (isHidden) {
+      row.dataset.hidden = "";
+    }
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "icon-button";
+    toggle.setAttribute("aria-pressed", String(!isHidden));
+    toggle.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
+    toggle.title = isHidden ? "Show staff" : "Hide staff";
+    // Keep at least one staff on screen.
+    toggle.disabled = !isHidden && visibleCount <= 1;
+    toggle.innerHTML = `<svg class="icon"><use href="${isHidden ? "#icon-eye-off" : "#icon-eye"}"/></svg>`;
+    toggle.addEventListener("click", () => setStaffHidden(staff.n, !isHidden));
+
     const number = document.createElement("span");
     number.className = "staff-number";
     number.textContent = String(staff.n);
-    text.append(number, name);
+    const text = document.createElement("span");
+    text.className = "staff-name";
+    text.textContent = name;
     text.title = name;
+
     const input = document.createElement("input");
     input.type = "color";
     input.className = "swatch";
     input.value = staffColor(config, staff.n);
     input.dataset.staff = String(staff.n);
+    input.disabled = isHidden;
+    input.setAttribute("aria-label", `${name} colour`);
     input.addEventListener("input", updateConfigFromControls);
-    label.append(text, input);
-    return label;
+
+    row.append(toggle, number, text, input);
+    return row;
   }));
+  elements.showAllStavesButton.hidden = hidden.size === 0;
+}
+
+function setStaffHidden(staffN, hide) {
+  const hidden = new Set(config.hiddenStaves);
+  if (hide) {
+    hidden.add(staffN);
+  } else {
+    hidden.delete(staffN);
+  }
+  setConfig(createConfig({ ...config, hiddenStaves: [...hidden] }));
 }
 
 async function loadFile(file) {
@@ -313,7 +353,7 @@ async function loadFile(file) {
     : { musicXml: await file.text(), name: file.name };
   clock.pause();
   clock.seek(0);
-  config = createConfig({ ...config, staffColors: {} });
+  config = createConfig({ ...config, staffColors: {}, hiddenStaves: [] });
   syncControls();
   await engrave();
 }

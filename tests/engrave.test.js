@@ -62,3 +62,41 @@ test("readStaffLabels combines group and staff labels", () => {
     { n: 4, label: "Staff 4" },
   ]);
 });
+
+test("hidden staves are left out of the engraving but still listed", async () => {
+  const { model, staves } = await engraveScore({
+    musicXml: stressScore,
+    config: createConfig({ hiddenStaves: [3, 5] }),
+  });
+
+  assert.deepEqual(staves.filter((staff) => staff.hidden).map((staff) => staff.n), [3, 5]);
+  assert.equal(staves.length, 7);
+  for (const system of model.systems) {
+    assert.deepEqual(system.bands.map((band) => band.n), [1, 2, 4, 6, 7]);
+  }
+});
+
+test("hiding every staff is ignored rather than producing an empty score", async () => {
+  const { model, staves } = await engraveScore({
+    musicXml: stressScore,
+    config: createConfig({ hiddenStaves: [1, 2, 3, 4, 5, 6, 7] }),
+  });
+
+  assert.ok(staves.every((staff) => !staff.hidden));
+  assert.equal(model.systems[0].bands.length, 7);
+});
+
+test("a lone last bar is pulled back onto the line before", async () => {
+  // At this size the stress score is just too wide for one line (7 + 1 bars).
+  const { pages } = await engraveScore({
+    musicXml: stressScore,
+    config: createConfig({ hiddenStaves: [1, 2], score: { scale: 40 } }),
+  });
+  assert.deepEqual(pages.flatMap((page) => page.systems.map((system) => system.measureIds.length)), [8]);
+});
+
+test("hiding the staff that carries the tempo keeps the tempo", async () => {
+  const full = await engraveScore({ musicXml: stressScore, config: createConfig() });
+  const hidden = await engraveScore({ musicXml: stressScore, config: createConfig({ hiddenStaves: [1] }) });
+  assert.ok(Math.abs(hidden.model.durationSeconds - full.model.durationSeconds) < 0.01);
+});

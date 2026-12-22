@@ -33,3 +33,9 @@ test("colour changes need a redraw but not a re-engrave", () => {
   assert.notEqual(styleKey(base), styleKey(recoloured));
   assert.notEqual(engravingKey(base), engravingKey(resized));
 });
+
+test("hiddenStaves is cleaned up and forces a re-engrave", () => {
+  const config = createConfig({ hiddenStaves: ["5", 3, 3, -1, "x"] });
+  assert.deepEqual(config.hiddenStaves, [3, 5]);
+  assert.notEqual(engravingKey(config), engravingKey(createConfig()));
+});
