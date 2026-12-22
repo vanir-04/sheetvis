@@ -6,18 +6,23 @@ import { PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
 
 const elements = {
+  app: document.querySelector(".app"),
   canvas: document.querySelector("#scoreCanvas"),
+  dropZone: document.querySelector("#dropZone"),
+  sidebarToggle: document.querySelector("#sidebarToggle"),
+  restartButton: document.querySelector("#restartButton"),
   playPauseButton: document.querySelector("#playPauseButton"),
   previousPageButton: document.querySelector("#previousPageButton"),
   nextPageButton: document.querySelector("#nextPageButton"),
   pageStatus: document.querySelector("#pageStatus"),
   scrubber: document.querySelector("#scrubber"),
   speedSelect: document.querySelector("#speedSelect"),
-  viewModeSelect: document.querySelector("#viewModeSelect"),
+  viewModeInputs: document.querySelectorAll("input[name=\"viewMode\"]"),
   backgroundColorInput: document.querySelector("#backgroundColorInput"),
   staffColorInput: document.querySelector("#staffColorInput"),
   noteColorInput: document.querySelector("#noteColorInput"),
   fadeInput: document.querySelector("#fadeInput"),
+  fadeHint: document.querySelector("#fadeHint"),
   scaleInput: document.querySelector("#scaleInput"),
   measuresPerPageInput: document.querySelector("#measuresPerPageInput"),
   staffControls: document.querySelector("#staffControls"),
@@ -33,6 +38,9 @@ const elements = {
   fileInput: document.querySelector("#fileInput"),
 };
 
+const sidebarStorageKey = "sheetvis.sidebar";
+const seekStepSeconds = 5;
+
 const renderer = new CanvasRenderer(elements.canvas);
 let config = createConfig();
 let source = { musicXml: demoScore, name: "Demo score" };
@@ -45,15 +53,14 @@ initialize();
 
 function initialize() {
   elements.playPauseButton.addEventListener("click", togglePlayback);
+  elements.restartButton.addEventListener("click", () => seekTo(0));
+  elements.sidebarToggle.addEventListener("click", () => setSidebarOpen(elements.app.dataset.sidebar !== "open"));
   elements.previousPageButton.addEventListener("click", () => showPage(-1));
   elements.nextPageButton.addEventListener("click", () => showPage(1));
   elements.speedSelect.addEventListener("change", () => clock.setSpeed(elements.speedSelect.value));
-  elements.scrubber.addEventListener("input", () => {
-    clock.seek(Number(elements.scrubber.value));
-    requestRender();
-  });
+  elements.scrubber.addEventListener("input", () => seekTo(Number(elements.scrubber.value)));
   for (const input of [
-    elements.viewModeSelect,
+    ...elements.viewModeInputs,
     elements.backgroundColorInput,
     elements.staffColorInput,
     elements.noteColorInput,
@@ -66,8 +73,15 @@ function initialize() {
   elements.applyConfigButton.addEventListener("click", applyConfigFromEditor);
   elements.resetConfigButton.addEventListener("click", () => setConfig(createConfig(), "Config reset."));
   elements.recordButton.addEventListener("click", recordWebm);
-  elements.fileInput.addEventListener("change", loadFile);
+  elements.fileInput.addEventListener("change", () => {
+    const file = elements.fileInput.files?.[0];
+    elements.fileInput.value = "";
+    loadFile(file);
+  });
+  setupDragAndDrop();
+  document.addEventListener("keydown", handleShortcut);
 
+  setSidebarOpen(readSidebarPreference());
   syncControls();
   engrave();
   requestAnimationFrame(tick);
@@ -100,9 +114,7 @@ async function requestRender() {
 }
 
 async function renderNow() {
-  elements.scrubber.value = String(clock.currentTimeSeconds);
-  elements.currentTime.textContent = formatTime(clock.currentTimeSeconds);
-  elements.playPauseButton.textContent = clock.state === "playing" ? "Pause" : "Play";
+  updateTransportUi();
   if (!score) {
     return;
   }
@@ -145,6 +157,21 @@ async function engrave() {
   }
 }
 
+function updateTransportUi() {
+  const playing = clock.state === "playing";
+  const duration = clock.durationSeconds || 1;
+  elements.scrubber.value = String(clock.currentTimeSeconds);
+  elements.scrubber.style.setProperty("--progress", `${(clock.currentTimeSeconds / duration) * 100}%`);
+  elements.currentTime.textContent = formatTime(clock.currentTimeSeconds);
+  elements.playPauseButton.setAttribute("aria-label", playing ? "Pause" : "Play");
+  elements.playPauseButton.querySelector("use").setAttribute("href", playing ? "#icon-pause" : "#icon-play");
+}
+
+function seekTo(seconds) {
+  clock.seek(seconds);
+  requestRender();
+}
+
 function togglePlayback() {
   if (clock.state === "playing") {
     clock.pause();
@@ -168,7 +195,7 @@ function showPage(offset) {
 
 function updatePageUi(pageIndex) {
   const pageCount = score?.model.pages.length ?? 1;
-  elements.pageStatus.textContent = `Page ${pageIndex + 1} / ${pageCount}`;
+  elements.pageStatus.textContent = `${pageIndex + 1} / ${pageCount}`;
   elements.previousPageButton.disabled = pageIndex <= 0;
   elements.nextPageButton.disabled = pageIndex >= pageCount - 1;
 }
@@ -214,7 +241,7 @@ function updateConfigFromControls() {
       measuresPerPage: Math.max(0, Math.round(Number(elements.measuresPerPageInput.value) || 0)),
     },
     staffColors,
-    view: { mode: elements.viewModeSelect.value === viewModes.scroll ? viewModes.scroll : viewModes.page },
+    view: { mode: selectedViewMode() },
     reveal: { ...config.reveal, fadeMs: Math.max(0, Number(elements.fadeInput.value) || 0) },
   }));
 }
@@ -234,19 +261,37 @@ function syncControls() {
   elements.fadeInput.value = String(config.reveal.fadeMs);
   elements.scaleInput.value = String(config.score.scale);
   elements.measuresPerPageInput.value = String(config.score.measuresPerPage);
-  elements.viewModeSelect.value = config.view.mode;
+  for (const input of elements.viewModeInputs) {
+    input.checked = input.value === config.view.mode;
+  }
+  elements.fadeHint.textContent = Number(config.reveal.fadeMs) === 0 ? "instant" : "ms";
   elements.configEditor.value = JSON.stringify(config, null, 2);
 }
 
 function renderStaffControls() {
-  elements.staffControls.replaceChildren(...(score?.staves ?? []).map((staff) => {
+  const staves = score?.staves ?? [];
+  // Multi-staff instruments share a label, so number their staves.
+  const counts = new Map();
+  for (const staff of staves) {
+    counts.set(staff.label, (counts.get(staff.label) ?? 0) + 1);
+  }
+  const seen = new Map();
+  elements.staffControls.replaceChildren(...staves.map((staff) => {
+    const index = (seen.get(staff.label) ?? 0) + 1;
+    seen.set(staff.label, index);
+    const name = counts.get(staff.label) > 1 ? `${staff.label} ${index}` : staff.label;
+
     const label = document.createElement("label");
-    label.className = "part-control";
+    label.className = "row";
     const text = document.createElement("span");
-    text.textContent = staff.label;
-    text.title = staff.label;
+    const number = document.createElement("span");
+    number.className = "staff-number";
+    number.textContent = String(staff.n);
+    text.append(number, name);
+    text.title = name;
     const input = document.createElement("input");
     input.type = "color";
+    input.className = "swatch";
     input.value = staffColor(config, staff.n);
     input.dataset.staff = String(staff.n);
     input.addEventListener("input", updateConfigFromControls);
@@ -255,10 +300,12 @@ function renderStaffControls() {
   }));
 }
 
-async function loadFile() {
-  const file = elements.fileInput.files?.[0];
-  elements.fileInput.value = "";
+async function loadFile(file) {
   if (!file) {
+    return;
+  }
+  if (!/\.(xml|musicxml|mxl)$/i.test(file.name)) {
+    setStatus(`${file.name} is not a MusicXML file.`);
     return;
   }
   source = file.name.match(/\.mxl$/i)
@@ -305,6 +352,75 @@ async function recordWebm() {
   elements.recordButton.disabled = false;
   clock.setSpeed(elements.speedSelect.value);
   setStatus("Recording ready.");
+}
+
+function selectedViewMode() {
+  const checked = [...elements.viewModeInputs].find((input) => input.checked);
+  return checked?.value === viewModes.scroll ? viewModes.scroll : viewModes.page;
+}
+
+function setSidebarOpen(open) {
+  elements.app.dataset.sidebar = open ? "open" : "closed";
+  elements.sidebarToggle.setAttribute("aria-pressed", String(open));
+  try {
+    localStorage.setItem(sidebarStorageKey, open ? "open" : "closed");
+  } catch {
+    // Storage can be unavailable (private windows); the toggle still works.
+  }
+}
+
+function readSidebarPreference() {
+  try {
+    return localStorage.getItem(sidebarStorageKey) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+function setupDragAndDrop() {
+  let depth = 0;
+  const zone = elements.dropZone;
+  zone.addEventListener("dragenter", (event) => {
+    event.preventDefault();
+    depth += 1;
+    zone.dataset.dragging = "";
+  });
+  zone.addEventListener("dragover", (event) => event.preventDefault());
+  zone.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) {
+      delete zone.dataset.dragging;
+    }
+  });
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    depth = 0;
+    delete zone.dataset.dragging;
+    loadFile(event.dataTransfer?.files?.[0]);
+  });
+}
+
+function handleShortcut(event) {
+  const target = event.target;
+  const typing = target instanceof HTMLElement
+    && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+    && !(target instanceof HTMLInputElement && ["range", "radio", "color"].includes(target.type));
+  if (typing || event.metaKey || event.ctrlKey || event.altKey) {
+    return;
+  }
+
+  // A focused button already responds to Space by clicking itself.
+  if (event.code === "Space" && !["BUTTON", "SUMMARY", "A"].includes(target.tagName)) {
+    event.preventDefault();
+    togglePlayback();
+  } else if (event.key === "Home") {
+    event.preventDefault();
+    seekTo(0);
+  } else if (event.key === "ArrowLeft" && target !== elements.scrubber) {
+    seekTo(clock.currentTimeSeconds - seekStepSeconds);
+  } else if (event.key === "ArrowRight" && target !== elements.scrubber) {
+    seekTo(clock.currentTimeSeconds + seekStepSeconds);
+  }
 }
 
 function setStatus(message) {

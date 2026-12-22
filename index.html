@@ -7,105 +7,143 @@
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main class="app-shell">
-      <section class="preview-pane" aria-label="Sheet music preview">
-        <div class="topbar">
-          <div>
-            <h1>SheetVis</h1>
-            <p id="scoreMeta">Loading demo score…</p>
-          </div>
-          <div class="topbar-actions">
-            <label class="file-button">
-              Load MusicXML
-              <input id="fileInput" type="file" accept=".xml,.musicxml,.mxl">
-            </label>
-            <button id="recordButton" type="button">Record WebM</button>
-          </div>
+    <svg class="icon-sprite" aria-hidden="true">
+      <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" fill="currentColor"/></symbol>
+      <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/></symbol>
+      <symbol id="icon-back" viewBox="0 0 24 24"><path d="M6 6v12M18 6.5v11a.8.8 0 0 1-1.2.7L9 12.7a.8.8 0 0 1 0-1.4l7.8-5.5a.8.8 0 0 1 1.2.7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14.5 4.5v15" stroke="currentColor" stroke-width="1.8"/></symbol>
+    </svg>
+
+    <div class="app" data-sidebar="open">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-name">SheetVis</span>
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span id="scoreMeta" class="score-title">Loading demo score…</span>
         </div>
-        <div class="score-frame">
+        <p id="statusText" class="status" role="status"></p>
+        <div class="topbar-actions">
+          <label class="button">
+            <svg class="icon"><use href="#icon-upload"/></svg>
+            <span>Open score</span>
+            <input id="fileInput" class="visually-hidden" type="file" accept=".xml,.musicxml,.mxl">
+          </label>
+          <button id="recordButton" class="button" type="button">
+            <svg class="icon icon-record"><use href="#icon-record"/></svg>
+            <span>Record WebM</span>
+          </button>
+          <a id="downloadLink" class="button button-accent" hidden>
+            <svg class="icon"><use href="#icon-download"/></svg>
+            <span>Download</span>
+          </a>
+          <button id="sidebarToggle" class="icon-button" type="button" aria-label="Toggle settings" aria-pressed="true" title="Settings">
+            <svg class="icon"><use href="#icon-panel"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage" aria-label="Preview">
+        <div id="dropZone" class="viewport">
           <canvas id="scoreCanvas" width="1920" height="1080"></canvas>
+          <div class="drop-hint" aria-hidden="true">Drop a MusicXML file</div>
         </div>
-      </section>
-      <aside class="control-pane" aria-label="Playback and configuration">
-        <section class="transport">
-          <button id="playPauseButton" type="button">Play</button>
-          <label>
-            Speed
-            <select id="speedSelect">
-              <option value="0.25">0.25x</option>
-              <option value="0.5">0.5x</option>
-              <option value="1" selected>1x</option>
-              <option value="1.5">1.5x</option>
-              <option value="2">2x</option>
-            </select>
-          </label>
-          <label>
-            View
-            <select id="viewModeSelect">
-              <option value="page" selected>Page</option>
-              <option value="scroll">Scroll</option>
-            </select>
-          </label>
-        </section>
-        <section class="scrub-section">
-          <input id="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
-          <div class="time-row">
-            <span id="currentTime">0:00.0</span>
-            <span id="totalTime">0:00.0</span>
+
+        <div class="transport" aria-label="Playback">
+          <div class="transport-buttons">
+            <button id="restartButton" class="icon-button" type="button" aria-label="Back to start" title="Back to start (Home)">
+              <svg class="icon"><use href="#icon-back"/></svg>
+            </button>
+            <button id="playPauseButton" class="play-button" type="button" aria-label="Play" title="Play / pause (Space)">
+              <svg class="icon"><use href="#icon-play"/></svg>
+            </button>
           </div>
-          <div class="page-row">
-            <button id="previousPageButton" type="button">Previous Page</button>
-            <span id="pageStatus">Page 1 / 1</span>
-            <button id="nextPageButton" type="button">Next Page</button>
+          <div class="timeline">
+            <span id="currentTime" class="time">0:00.0</span>
+            <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
+            <span id="totalTime" class="time time-total">0:00.0</span>
           </div>
-        </section>
-        <section class="config-section">
-          <div class="section-heading">
-            <h2>Config</h2>
-            <div>
-              <button id="applyConfigButton" type="button">Apply</button>
-              <button id="resetConfigButton" type="button">Reset</button>
+          <div class="transport-options">
+            <select id="speedSelect" class="select" aria-label="Playback speed">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+            <div class="segmented" role="radiogroup" aria-label="View">
+              <label><input type="radio" name="viewMode" value="page" checked><span>Page</span></label>
+              <label><input type="radio" name="viewMode" value="scroll"><span>Scroll</span></label>
+            </div>
+            <div class="pager">
+              <button id="previousPageButton" class="icon-button" type="button" aria-label="Previous page">
+                <svg class="icon"><use href="#icon-chevron-left"/></svg>
+              </button>
+              <span id="pageStatus" class="page-status">1 / 1</span>
+              <button id="nextPageButton" class="icon-button" type="button" aria-label="Next page">
+                <svg class="icon"><use href="#icon-chevron-right"/></svg>
+              </button>
             </div>
           </div>
-          <div class="config-controls">
-            <label>
-              Background
-              <input id="backgroundColorInput" type="color" value="#ffffff">
-            </label>
-            <label>
-              Staff
-              <input id="staffColorInput" type="color" value="#000000">
-            </label>
-            <label>
-              Notes
-              <input id="noteColorInput" type="color" value="#000000">
-            </label>
-            <label>
-              Fade (ms)
-              <input id="fadeInput" type="number" min="0" max="2000" step="10" value="120">
-            </label>
-            <label>
-              Notation size
-              <input id="scaleInput" type="number" min="10" max="100" step="5" value="40">
-            </label>
-            <label>
-              Measures/page
-              <input id="measuresPerPageInput" type="number" min="0" max="64" step="1" value="0">
-            </label>
-          </div>
-          <details class="staff-colors">
-            <summary>Staff colours</summary>
-            <div id="staffControls" class="part-controls"></div>
-          </details>
-          <details class="advanced-config">
-            <summary>Advanced JSON</summary>
-            <textarea id="configEditor" spellcheck="false"></textarea>
-          </details>
-          <p id="statusText" role="status"></p>
-          <a id="downloadLink" class="download-link" hidden>Download WebM</a>
+        </div>
+      </main>
+
+      <aside class="sidebar" aria-label="Settings">
+        <section class="panel">
+          <h2>Colours</h2>
+          <label class="row">
+            <span>Background</span>
+            <input id="backgroundColorInput" class="swatch" type="color" value="#ffffff">
+          </label>
+          <label class="row">
+            <span>Staff</span>
+            <input id="staffColorInput" class="swatch" type="color" value="#000000">
+          </label>
+          <label class="row">
+            <span>Notes</span>
+            <input id="noteColorInput" class="swatch" type="color" value="#000000">
+          </label>
         </section>
+
+        <section class="panel">
+          <h2>Reveal</h2>
+          <label class="row">
+            <span>Fade <small id="fadeHint">ms</small></span>
+            <input id="fadeInput" class="number" type="number" min="0" max="2000" step="10" value="120">
+          </label>
+        </section>
+
+        <section class="panel">
+          <h2>Layout</h2>
+          <label class="row">
+            <span>Notation size</span>
+            <input id="scaleInput" class="number" type="number" min="10" max="100" step="5" value="40">
+          </label>
+          <label class="row">
+            <span>Bars per page <small>0 = auto</small></span>
+            <input id="measuresPerPageInput" class="number" type="number" min="0" max="64" step="1" value="0">
+          </label>
+        </section>
+
+        <section class="panel panel-grow">
+          <h2>Staves</h2>
+          <div id="staffControls" class="staff-list"></div>
+        </section>
+
+        <details class="panel advanced">
+          <summary>Advanced JSON</summary>
+          <textarea id="configEditor" spellcheck="false" aria-label="Config JSON"></textarea>
+          <div class="advanced-actions">
+            <button id="resetConfigButton" class="button button-quiet" type="button">Reset</button>
+            <button id="applyConfigButton" class="button button-accent" type="button">Apply</button>
+          </div>
+        </details>
       </aside>
-    </main>
+    </div>
 
     <script type="module" src="./src/ui/app.js"></script>
   </body>
