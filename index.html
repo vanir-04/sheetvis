@@ -13,6 +13,7 @@
       <symbol id="icon-back" viewBox="0 0 24 24"><path d="M6 6v12M18 6.5v11a.8.8 0 0 1-1.2.7L9 12.7a.8.8 0 0 1 0-1.4l7.8-5.5a.8.8 0 0 1 1.2.7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-audio" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
       <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -34,6 +35,11 @@
             <svg class="icon"><use href="#icon-upload"/></svg>
             <span>Open score</span>
             <input id="fileInput" class="visually-hidden" type="file" accept=".xml,.musicxml,.mxl">
+          </label>
+          <label class="button">
+            <svg class="icon"><use href="#icon-audio"/></svg>
+            <span>Load audio</span>
+            <input id="audioInput" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a">
           </label>
           <button id="recordButton" class="button" type="button">
             <svg class="icon icon-record"><use href="#icon-record"/></svg>
@@ -63,10 +69,18 @@
             <button id="playPauseButton" class="play-button" type="button" aria-label="Play" title="Play / pause (Space)">
               <svg class="icon"><use href="#icon-play"/></svg>
             </button>
+            <span id="barStatus" class="bar-status" title="Current bar and beat">Bar 1</span>
           </div>
           <div class="timeline">
             <span id="currentTime" class="time">0:00.0</span>
-            <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
+            <div class="track">
+              <div id="waveformStrip" class="waveform-strip" hidden>
+                <canvas id="waveform" class="waveform"></canvas>
+                <div id="playhead" class="playhead"></div>
+                <div id="pinLayer" class="pin-layer" aria-label="Sync pins"></div>
+              </div>
+              <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
+            </div>
             <span id="totalTime" class="time time-total">0:00.0</span>
           </div>
           <div class="transport-options">
@@ -95,6 +109,33 @@
       </main>
 
       <aside class="sidebar" aria-label="Settings">
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>Sync</h2>
+            <button id="clearPinsButton" class="text-button" type="button" hidden>Clear pins</button>
+          </div>
+          <div class="row">
+            <span id="audioName" class="audio-name">No audio loaded</span>
+            <button id="removeAudioButton" class="text-button" type="button" hidden>Remove</button>
+          </div>
+          <label class="row">
+            <span>Bar</span>
+            <input id="syncBarInput" class="number" type="number" min="1" step="1" value="1">
+          </label>
+          <div class="row">
+            <span>Tap every</span>
+            <div class="segmented" role="radiogroup" aria-label="Tap every">
+              <label><input type="radio" name="tapUnit" value="beat" checked><span>Beat</span></label>
+              <label><input type="radio" name="tapUnit" value="bar"><span>Bar</span></label>
+            </div>
+          </div>
+          <div class="sync-actions">
+            <button id="tapButton" class="button button-accent" type="button" disabled>Tap from bar</button>
+            <button id="pinBarButton" class="button" type="button" title="Pin the start of this bar to the playhead position">Pin bar here</button>
+          </div>
+          <p id="syncHint" class="hint">Load the song, then tap along or pin bars to line the score up with it.</p>
+        </section>
+
         <section class="panel">
           <h2>Colours</h2>
           <label class="row">

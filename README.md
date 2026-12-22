@@ -29,6 +29,16 @@ Each engraved page is split into two layers by element type: a **scaffold** (sta
 
 Nothing is matched to notes by distance, so beams, ties, slurs, ledger lines and tuplets can't end up attached to the wrong note.
 
+## Syncing to a recording
+
+Load the song with **Load audio** (or drop it on the preview). The score is placed in the recording with **pins**, each tying a point in the score to a time in the song. Between pins the score is stretched evenly; past the last pin the tempo it had carries on.
+
+- **Tap along:** set **Bar**, choose **Tap every** beat or bar, press **Tap from bar**, then press <kbd>T</kbd> on each beat while the song plays. <kbd>Esc</kbd> or pausing finishes. Taps are smoothed, and a skipped tap is taken as a missed beat, not a tempo drop. Re-tapping a stretch replaces only the pins inside it.
+- **Pin by hand:** pause where a bar starts in the song, set **Bar**, and press **Pin bar here**. One pin is a plain offset; two or more also match the song's tempo.
+- **Adjust:** pins show as markers on the waveform. Drag one to move it, double-click to remove it.
+
+Pins are saved in the config (`sync.pins`), so `npm run export -- --config` renders the same timing.
+
 ## Run Locally
 
 ```bash
@@ -53,4 +63,4 @@ Uses `tools/ffmpeg/bin/ffmpeg.exe` when present, otherwise `ffmpeg` on PATH.
 npm run export -- --input samples/score.musicxml --output export/video.mp4 --audio song.wav --audio-offset 1.2
 ```
 
-`--audio-offset` is where the first beat of the score falls in the audio. Run `npm run export -- --help` for all options, including `--config` (the app's Advanced JSON), `--start`/`--end`, and `--frames-dir` to write PNG frames when FFmpeg isn't installed.
+`--audio-offset` is where the first beat of the score falls in the audio. If the config has sync pins, they place the score instead and `--audio-offset` is ignored. Run `npm run export -- --help` for all options, including `--config` (the app's Advanced JSON), `--start`/`--end`, and `--frames-dir` to write PNG frames when FFmpeg isn't installed.

@@ -5,6 +5,7 @@ import { removeStaves } from "./mei.js";
 import { normalizeMusicXml } from "./musicxml.js";
 import { parsePageSvg } from "./page-geometry.js";
 import { decodeEntities, readAttributes, scanTags } from "./svg-tags.js";
+import { buildBeatGrid } from "./sync.js";
 import { buildRevealModel } from "./timeline.js";
 
 let toolkitPromise;
@@ -79,6 +80,7 @@ export async function engraveScore({ musicXml, mxlBuffer, config }) {
   return {
     pages,
     model: buildRevealModel({ pages, timemap }),
+    grid: buildBeatGrid({ timemap, mei: fullMei }),
     staves: allStaves.map((staff) => ({ ...staff, hidden: hidden.has(staff.n) })),
     title: readTitle(fullMei),
   };

@@ -1,3 +1,5 @@
+import { normalizePins } from "../core/sync.js";
+
 export const defaultConfig = {
   canvas: {
     width: 1920,
@@ -27,6 +29,11 @@ export const defaultConfig = {
   playback: {
     speedMultiplier: 1,
   },
+  sync: {
+    // Pins tying score time to audio time: [{ score: seconds, audio: seconds }].
+    // Empty = the score plays at its notated tempo from audio time 0.
+    pins: [],
+  },
 };
 
 export function createConfig(overrides = {}) {
@@ -38,6 +45,7 @@ export function createConfig(overrides = {}) {
     view: { ...defaultConfig.view, ...overrides.view },
     reveal: { ...defaultConfig.reveal, ...overrides.reveal },
     playback: { ...defaultConfig.playback, ...overrides.playback },
+    sync: { pins: normalizePins(overrides.sync?.pins ?? defaultConfig.sync.pins) },
   };
 }
 

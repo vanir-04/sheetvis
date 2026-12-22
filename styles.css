@@ -13,6 +13,7 @@
   --accent-hover: #6f9cf3;
   --accent-soft: rgb(91 141 239 / 16%);
   --record: #ef5b5b;
+  --pin: #f0b45b;
   --radius: 8px;
   --radius-small: 6px;
   --sidebar-width: 300px;
@@ -357,9 +358,134 @@ h2 {
   text-align: right;
 }
 
+.track {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.waveform-strip {
+  position: relative;
+  height: 44px;
+  /* Line up with the scrubber's track, which is inset by half its thumb. */
+  margin: 0 7px;
+  border-radius: 4px;
+  background: var(--bg);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.waveform {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  margin-left: -5px;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.pin::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 1px;
+  background: var(--pin);
+  opacity: 0.7;
+}
+
+.pin::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 0 0 50% 50%;
+  background: var(--pin);
+}
+
+.pin:hover::before,
+.pin[data-dragging]::before {
+  opacity: 1;
+  width: 2px;
+}
+
+.bar-status {
+  min-width: 92px;
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sync-actions .button {
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.audio-name {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  margin: 10px 0 0;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.hint kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+}
+
+.app[data-tapping] .viewport {
+  box-shadow: inset 0 0 0 2px var(--pin);
+}
+
 .scrubber {
   --progress: 0%;
-  flex: 1;
+  width: 100%;
   height: 18px;
   margin: 0;
   background: transparent;

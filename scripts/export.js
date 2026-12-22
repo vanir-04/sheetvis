@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createConfig, frameOptions } from "../src/config/schema.js";
 import { engraveScore } from "../src/core/engrave.js";
 import { createFrame } from "../src/core/frame.js";
+import { audioToScore, scoreToAudio } from "../src/core/sync.js";
 import { createFfmpegArgs, createFramePlan, frameFilename, normalizeExportFormat } from "../src/export/ffmpeg.js";
 import { PixelRenderer } from "../src/export/pixel-renderer.js";
 import { encodePng } from "../src/export/png.js";
@@ -34,8 +35,16 @@ async function main() {
 
   console.log(`Engraving ${path.basename(inputPath)}...`);
   const { pages, model } = await engraveScore({ ...source, config });
+  // Video time is audio time. With sync pins the score is stretched to the
+  // recording; without them it plays at its notated tempo.
+  const { pins } = config.sync;
+  if (pins.length > 0 && args.audioOffset) {
+    console.warn("Ignoring --audio-offset: the config's sync pins already place the score in the audio.");
+    args.audioOffset = 0;
+  }
+  const videoDuration = scoreToAudio(pins, model.durationSeconds);
   const startSeconds = Math.max(0, Number(args.start) || 0);
-  const endSeconds = Math.min(model.durationSeconds, Number(args.end) || model.durationSeconds);
+  const endSeconds = Math.min(videoDuration, Number(args.end) || videoDuration);
   const frames = createFramePlan({ fps, startSeconds, endSeconds });
   const renderer = new PixelRenderer({ pages, config });
   const options = frameOptions(config);
@@ -47,7 +56,7 @@ async function main() {
 
   const startedAt = Date.now();
   for (const frame of frames) {
-    await sink.write(renderer.render(createFrame(model, frame.timeSeconds, options)), frame.index);
+    await sink.write(renderer.render(createFrame(model, audioToScore(pins, frame.timeSeconds), options)), frame.index);
     if ((frame.index + 1) % (fps * 5) === 0 || frame.index === frames.length - 1) {
       const elapsed = (Date.now() - startedAt) / 1000;
       console.log(`  ${frame.index + 1} / ${frames.length} frames (${((frame.index + 1) / elapsed).toFixed(0)} fps)`);
@@ -160,11 +169,12 @@ function printUsage() {
 
 Options:
   --audio <file>          Audio track to mux into the video
-  --audio-offset <secs>   Where score time 0 falls in the audio (default 0)
+  --audio-offset <secs>   Where score time 0 falls in the audio (default 0);
+                          ignored when the config has sync pins
   --config <file>         JSON config overrides (same shape as the app's Advanced JSON)
   --fps <number>          Frames per second (default: config canvas.fps)
-  --start <secs>          Render from this score time
-  --end <secs>            Render up to this score time
+  --start <secs>          Render from this video time
+  --end <secs>            Render up to this video time
   --format <mp4|webm>     Inferred from the output extension by default
   --ffmpeg <path>         ffmpeg executable (default: tools/ffmpeg/bin, then PATH)
   --frames-dir <dir>      Write PNG frames instead of running ffmpeg
