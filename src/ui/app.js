@@ -5,6 +5,20 @@ import { createFrame, viewModes } from "../core/frame.js";
 import { audioToScore, mergePins, pinsFromTaps, scoreToAudio, setPin } from "../core/sync.js";
 import { AudioClock, PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
+import {
+  deleteProject,
+  fingerprint,
+  getFile,
+  getMeta,
+  getProject,
+  listProjects,
+  putFile,
+  putProject,
+  removeUnusedFiles,
+  requestPersistence,
+  setMeta,
+  storageAvailable,
+} from "./storage.js";
 import { SyncTimeline } from "./sync-timeline.js";
 
 const elements = {
@@ -56,6 +70,9 @@ const elements = {
   pinList: document.querySelector("#pinList"),
   pinListEmpty: document.querySelector("#pinListEmpty"),
   pinCount: document.querySelector("#pinCount"),
+  recentMenu: document.querySelector("#recentMenu"),
+  recentList: document.querySelector("#recentList"),
+  notice: document.querySelector("#notice"),
   clearPinsButton: document.querySelector("#clearPinsButton"),
   audioName: document.querySelector("#audioName"),
   removeAudioButton: document.querySelector("#removeAudioButton"),
@@ -87,6 +104,11 @@ let clock = new PlaybackClock({ durationSeconds: 0 });
 let audio = null;
 // Tap mode in progress: { targets, taps, firstBar, unit }.
 let tapping = null;
+// What is being autosaved: the open score's fingerprint and its audio's.
+let project = { scoreHash: null, audioHash: null };
+let storageOk = false;
+let saveTimer = null;
+let savedAudioHash = null;
 let renderInFlight = false;
 let renderAgain = false;
 
@@ -159,7 +181,18 @@ function initialize() {
 
   setSidebarOpen(readSidebarPreference());
   syncControls();
-  engrave();
+  elements.recentMenu.addEventListener("toggle", () => {
+    if (elements.recentMenu.open) {
+      renderRecent();
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (elements.recentMenu.open && !elements.recentMenu.contains(event.target)) {
+      elements.recentMenu.open = false;
+    }
+  });
+  window.addEventListener("pagehide", () => saveNow());
+  startSession();
   requestAnimationFrame(tick);
 }
 
@@ -277,11 +310,13 @@ function updateTransportUi() {
 function seekTo(seconds) {
   clock.seek(seconds);
   requestRender();
+  scheduleSave();
 }
 
 function togglePlayback() {
   if (clock.state === "playing") {
     clock.pause();
+    scheduleSave();
     if (tapping) {
       finishTapping();
     }
@@ -335,6 +370,7 @@ function setConfig(nextConfig, message) {
   if (message) {
     setStatus(message);
   }
+  scheduleSave();
 }
 
 function updateConfigFromControls() {
@@ -459,17 +495,73 @@ async function loadFile(file) {
     setStatus(`${file.name} is not a MusicXML file.`);
     return;
   }
-  source = file.name.match(/\.mxl$/i)
-    ? { mxlBuffer: await file.arrayBuffer(), name: file.name }
-    : { musicXml: await file.text(), name: file.name };
+  const compressed = /\.mxl$/i.test(file.name);
+  const data = compressed ? await file.arrayBuffer() : await file.text();
+  await openScore(sourceFrom(data, file.name), data, { type: file.type });
+}
+
+function sourceFrom(data, name) {
+  return typeof data === "string"
+    ? { musicXml: data, name }
+    // Verovio may take ownership of the buffer, so give it a copy.
+    : { mxlBuffer: data.slice(0), name };
+}
+
+// Opens a score, restoring everything saved for it (settings, pins, audio,
+// playback position) if it has been opened before.
+async function openScore(nextSource, data, { type = "", offerPrevious = true } = {}) {
+  await flushSave();
   clock.pause();
   clock.seek(0);
   if (tapping) {
     finishTapping({ discard: true });
   }
-  config = createConfig({ ...config, staffColors: {}, hiddenStaves: [], sync: { pins: [] } });
+  hideNotice();
+
+  let scoreHash = null;
+  let saved = null;
+  if (storageOk) {
+    try {
+      scoreHash = await fingerprint(data);
+      saved = await getProject(scoreHash);
+      await putFile({ hash: scoreHash, kind: "score", name: nextSource.name, type, data });
+      await setMeta("lastScore", scoreHash);
+    } catch (error) {
+      console.warn("Could not store the score:", error);
+    }
+  }
+
+  const loadedAudioHash = audio ? project.audioHash : null;
+  source = nextSource;
+  // A score seen before gets its own settings back; a new one starts fresh but
+  // keeps whatever audio is loaded, in case the song was loaded first.
+  project = { scoreHash, audioHash: saved ? saved.audioHash ?? null : project.audioHash };
+  config = saved
+    ? createConfig(saved.config)
+    : createConfig({ ...config, staffColors: {}, hiddenStaves: [], sync: { pins: [] } });
+  elements.canvas.width = config.canvas.width;
+  elements.canvas.height = config.canvas.height;
   syncControls();
+
+  if (saved) {
+    if (saved.audioHash && saved.audioHash !== loadedAudioHash) {
+      await restoreAudio(saved.audioHash);
+    } else if (!saved.audioHash && audio) {
+      removeAudio();
+    }
+  }
+  savedAudioHash = project.audioHash;
+
   await engrave();
+  if (saved?.time > 0) {
+    seekTo(Math.min(saved.time, clock.durationSeconds));
+  }
+  if (scoreHash && !saved) {
+    scheduleSave();
+    if (offerPrevious) {
+      offerPreviousVersion();
+    }
+  }
 }
 
 // Real-time capture of the preview canvas. For frame-exact video with audio,
@@ -603,7 +695,8 @@ function isAudioFile(file) {
   return file.type.startsWith("audio/") || /\.(mp3|wav|flac|ogg|oga|m4a|aac|opus)$/i.test(file.name);
 }
 
-async function loadAudio(file) {
+async function loadAudio(file, { hash = null } = {}) {
+  const restoring = Boolean(hash);
   if (!file) {
     return;
   }
@@ -632,6 +725,16 @@ async function loadAudio(file) {
       URL.revokeObjectURL(audio.url);
     }
     audio = { element, name: file.name, url, peaks: computePeaks(decoded) };
+    if (!restoring && storageOk) {
+      try {
+        hash = await fingerprint(buffer);
+        await putFile({ hash, kind: "audio", name: file.name, type: file.type, data: file });
+      } catch (error) {
+        console.warn("Could not store the audio:", error);
+        hash = null;
+      }
+    }
+    project.audioHash = hash;
     elements.audioName.textContent = file.name;
     elements.audioName.title = file.name;
     elements.removeAudioButton.hidden = false;
@@ -639,7 +742,10 @@ async function loadAudio(file) {
     renderPins();
     updateSyncControls();
     setStatus(`Loaded ${file.name} (${formatTime(decoded.duration)}).`);
-    if (pins().length === 0) {
+    if (!restoring) {
+      scheduleSave();
+    }
+    if (!restoring && pins().length === 0) {
       setSyncHint("Play the song, pause on the first downbeat, then press Pin bar here. Or tap along from bar 1.");
       setMode("sync");
     }
@@ -659,6 +765,8 @@ function removeAudio() {
   clock.pause();
   URL.revokeObjectURL(audio.url);
   audio = null;
+  project.audioHash = null;
+  scheduleSave();
   elements.audioName.textContent = "No audio loaded";
   elements.audioName.title = "";
   elements.removeAudioButton.hidden = true;
@@ -841,6 +949,226 @@ function updateTimelineData() {
 function updateZoomUi() {
   const level = timeline.zoomLevel;
   elements.zoomStatus.textContent = `${level < 10 ? level.toFixed(1).replace(/\.0$/, "") : Math.round(level)}×`;
+}
+
+// ---- Saving ----
+
+async function startSession() {
+  storageOk = await storageAvailable();
+  if (storageOk) {
+    try {
+      const lastScore = await getMeta("lastScore");
+      const record = lastScore ? await getFile(lastScore) : null;
+      if (record) {
+        await openScore(sourceFrom(record.data, record.name), record.data, { type: record.type, offerPrevious: false });
+        return;
+      }
+    } catch (error) {
+      console.warn("Could not restore the last session:", error);
+    }
+  }
+  await openScore({ musicXml: demoScore, name: "Demo score" }, demoScore, { offerPrevious: false });
+  if (!storageOk) {
+    setStatus("This browser window can't save, so your work won't be kept after a reload.");
+  }
+}
+
+async function restoreAudio(hash) {
+  try {
+    const record = await getFile(hash);
+    if (record) {
+      await loadAudio(new File([record.data], record.name, { type: record.type }), { hash });
+      return;
+    }
+  } catch (error) {
+    console.warn("Could not restore the audio:", error);
+  }
+  project.audioHash = null;
+}
+
+function scheduleSave() {
+  if (!storageOk || !project.scoreHash) {
+    return;
+  }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 500);
+}
+
+async function flushSave() {
+  if (saveTimer) {
+    await saveNow();
+  }
+}
+
+let persistenceRequested = false;
+async function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!storageOk || !project.scoreHash) {
+    return;
+  }
+  try {
+    await putProject({
+      scoreHash: project.scoreHash,
+      title: score?.title || source.name,
+      scoreName: source.name,
+      // Plain copy: a pin drag in progress edits config.sync in place.
+      config: JSON.parse(JSON.stringify(config)),
+      audioHash: project.audioHash,
+      audioName: audio?.name ?? null,
+      time: clock.currentTimeSeconds,
+    });
+    if (!persistenceRequested) {
+      persistenceRequested = true;
+      requestPersistence();
+    }
+    if (savedAudioHash !== project.audioHash) {
+      savedAudioHash = project.audioHash;
+      removeUnusedFiles().catch(() => {});
+    }
+  } catch (error) {
+    setStatus(`Could not save: ${error.message}`);
+  }
+}
+
+async function renderRecent() {
+  const list = elements.recentList;
+  if (!storageOk) {
+    list.innerHTML = '<p class="menu-empty">Saving is unavailable in this browser window.</p>';
+    return;
+  }
+  await flushSave();
+  const projects = await listProjects().catch(() => []);
+  if (projects.length === 0) {
+    list.innerHTML = '<p class="menu-empty">Scores you open are kept here.</p>';
+    return;
+  }
+  list.replaceChildren(...projects.slice(0, 12).map((entry) => {
+    const current = entry.scoreHash === project.scoreHash;
+    const row = document.createElement("div");
+    row.className = "menu-row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "menu-item";
+    if (current) {
+      open.setAttribute("aria-current", "true");
+    }
+    const title = document.createElement("span");
+    title.className = "menu-title";
+    title.textContent = entry.title || entry.scoreName;
+    const details = document.createElement("span");
+    details.className = "menu-details";
+    const pinCount = entry.config?.sync?.pins?.length ?? 0;
+    details.textContent = [
+      entry.scoreName !== entry.title ? entry.scoreName : null,
+      entry.audioName ?? "no audio",
+      pinCount ? `${pinCount} pin${pinCount === 1 ? "" : "s"}` : null,
+      relativeTime(entry.updatedAt),
+    ].filter(Boolean).join(" · ");
+    open.append(title, details);
+    open.addEventListener("click", async () => {
+      elements.recentMenu.open = false;
+      if (!current) {
+        await openProject(entry.scoreHash);
+      }
+    });
+    row.append(open);
+    if (!current) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "icon-button";
+      remove.title = "Forget this score";
+      remove.setAttribute("aria-label", `Forget ${entry.title || entry.scoreName}`);
+      remove.innerHTML = '<svg class="icon"><use href="#icon-close"/></svg>';
+      remove.addEventListener("click", async () => {
+        await deleteProject(entry.scoreHash);
+        renderRecent();
+      });
+      row.append(remove);
+    }
+    return row;
+  }));
+}
+
+async function openProject(scoreHash) {
+  const record = await getFile(scoreHash).catch(() => null);
+  if (!record) {
+    setStatus("That score is no longer stored.");
+    return;
+  }
+  await openScore(sourceFrom(record.data, record.name), record.data, { type: record.type, offerPrevious: false });
+}
+
+// Re-exporting a score from notation software changes its fingerprint. If a
+// score with the same title was synced before, offer to carry its work over.
+async function offerPreviousVersion() {
+  const title = score?.title;
+  if (!title) {
+    return;
+  }
+  const projects = await listProjects().catch(() => []);
+  const previous = projects.find((entry) => entry.scoreHash !== project.scoreHash
+    && entry.title === title
+    && ((entry.config?.sync?.pins?.length ?? 0) > 0 || entry.audioHash));
+  if (!previous) {
+    return;
+  }
+  showNotice(`You've worked on another version of “${title}” before. Use its pins, audio and settings?`, [
+    {
+      label: "Use them",
+      primary: true,
+      action: async () => {
+        setConfig(createConfig(previous.config));
+        if (previous.audioHash && previous.audioHash !== project.audioHash) {
+          await restoreAudio(previous.audioHash);
+        }
+        project.audioHash = previous.audioHash ?? project.audioHash;
+        scheduleSave();
+        setStatus("Carried over the pins and settings from the earlier version.");
+      },
+    },
+    { label: "No thanks" },
+  ]);
+}
+
+function showNotice(message, actions) {
+  const notice = elements.notice;
+  const text = document.createElement("span");
+  text.textContent = message;
+  const buttons = document.createElement("div");
+  buttons.className = "notice-actions";
+  for (const { label, primary, action } of actions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = primary ? "button button-small button-accent" : "button button-small";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      hideNotice();
+      action?.();
+    });
+    buttons.append(button);
+  }
+  notice.replaceChildren(text, buttons);
+  notice.hidden = false;
+}
+
+function hideNotice() {
+  elements.notice.hidden = true;
+}
+
+function relativeTime(timestamp) {
+  const minutes = Math.round((Date.now() - timestamp) / 60000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return `${hours} h ago`;
+  }
+  return new Date(timestamp).toLocaleDateString();
 }
 
 // ---- Workspaces ----

@@ -39,6 +39,15 @@ Load the song with **Load audio** (or drop it on the preview). The score is plac
 
 Pins are saved in the config (`sync.pins`), so `npm run export -- --config` renders the same timing.
 
+## Saving
+
+Work is saved automatically in the browser (IndexedDB), on this device only. Nothing is uploaded.
+
+- Reloading reopens the last score with its audio, pins, settings and playback position.
+- Every score keeps its own settings. Reopen one from **Recent**, or open the same file again, and its work comes back.
+- Opening a new version of a score you've worked on (same title, different file) offers to carry over its pins, audio and settings.
+- Clearing the site's data in the browser deletes everything saved.
+
 ## Run Locally
 
 ```bash

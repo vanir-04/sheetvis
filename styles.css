@@ -992,3 +992,130 @@ h2 {
   width: 14px;
   height: 14px;
 }
+
+/* ---- Recent menu ---- */
+
+.menu {
+  position: relative;
+}
+
+.menu > summary {
+  list-style: none;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu[open] > summary {
+  background: var(--surface-hover);
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-height: 420px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 45%);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.menu-item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.menu-item[aria-current="true"] {
+  cursor: default;
+}
+
+.menu-item[aria-current="true"] .menu-title::after {
+  content: "open";
+  margin-left: 8px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.menu-title,
+.menu-details {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-details {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.menu-row .icon-button {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  opacity: 0;
+}
+
+.menu-row:hover .icon-button,
+.menu-row .icon-button:focus-visible {
+  opacity: 1;
+}
+
+.menu-empty {
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+/* ---- Notice ---- */
+
+.notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100% - 32px);
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 45%);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.notice-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
