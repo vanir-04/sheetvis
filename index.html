@@ -12,24 +12,20 @@
         <div class="topbar">
           <div>
             <h1>SheetVis</h1>
-            <p id="scoreMeta">Demo score</p>
+            <p id="scoreMeta">Loading demo score…</p>
           </div>
           <div class="topbar-actions">
             <label class="file-button">
               Load MusicXML
               <input id="fileInput" type="file" accept=".xml,.musicxml,.mxl">
             </label>
-            <button id="exportButton" type="button">Record WebM</button>
-            <button id="fastExportButton" type="button">Fast Export WebM</button>
+            <button id="recordButton" type="button">Record WebM</button>
           </div>
         </div>
         <div class="score-frame">
-          <div id="scrollLayer" class="scroll-layer" aria-hidden="true"></div>
-          <div id="engravingLayer" class="engraving-layer" aria-hidden="true"></div>
-          <canvas id="scoreCanvas" width="1280" height="720"></canvas>
+          <canvas id="scoreCanvas" width="1920" height="1080"></canvas>
         </div>
       </section>
-
       <aside class="control-pane" aria-label="Playback and configuration">
         <section class="transport">
           <button id="playPauseButton" type="button">Play</button>
@@ -51,9 +47,8 @@
             </select>
           </label>
         </section>
-
         <section class="scrub-section">
-          <input id="scrubber" type="range" min="0" max="1" step="0.001" value="0">
+          <input id="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
           <div class="time-row">
             <span id="currentTime">0:00.0</span>
             <span id="totalTime">0:00.0</span>
@@ -64,7 +59,6 @@
             <button id="nextPageButton" type="button">Next Page</button>
           </div>
         </section>
-
         <section class="config-section">
           <div class="section-heading">
             <h2>Config</h2>
@@ -79,23 +73,30 @@
               <input id="backgroundColorInput" type="color" value="#ffffff">
             </label>
             <label>
-              Notation
+              Staff
               <input id="staffColorInput" type="color" value="#000000">
+            </label>
+            <label>
+              Notes
+              <input id="noteColorInput" type="color" value="#000000">
+            </label>
+            <label>
+              Fade (ms)
+              <input id="fadeInput" type="number" min="0" max="2000" step="10" value="120">
+            </label>
+            <label>
+              Notation size
+              <input id="scaleInput" type="number" min="10" max="100" step="5" value="40">
             </label>
             <label>
               Measures/page
               <input id="measuresPerPageInput" type="number" min="0" max="64" step="1" value="0">
             </label>
-            <label class="checkbox-control">
-              <input id="syncMarkingsInput" type="checkbox" checked>
-              Sync markings
-            </label>
-            <label class="checkbox-control">
-              <input id="animateRestsInput" type="checkbox">
-              Animate rests
-            </label>
           </div>
-          <div id="partControls" class="part-controls" aria-label="Part colors"></div>
+          <details class="staff-colors">
+            <summary>Staff colours</summary>
+            <div id="staffControls" class="part-controls"></div>
+          </details>
           <details class="advanced-config">
             <summary>Advanced JSON</summary>
             <textarea id="configEditor" spellcheck="false"></textarea>

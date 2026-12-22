@@ -2,10 +2,10 @@
 node_modules/
 
 # Build and generated output
-dist/
-export/
-tmp/
-docs/
+/dist/
+/export/
+/tmp/
+/docs/
 
 # Local tool installs/downloads
 tools/ffmpeg/

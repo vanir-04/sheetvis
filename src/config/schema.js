@@ -1,42 +1,29 @@
 export const defaultConfig = {
   canvas: {
-    width: 1280,
-    height: 720,
+    width: 1920,
+    height: 1080,
     fps: 60,
     background: "#ffffff",
   },
   score: {
+    // Staff lines, clefs, signatures, barlines and labels.
     staffColor: "#000000",
-    staffLineWidth: 1.5,
-    staffSpacing: 12,
-    systemMarginLeft: 96,
-    systemMarginRight: 64,
-    systemMarginTop: 120,
-    notationLeftPadding: 150,
-    measureSpacing: "auto",
+    // Default colour for revealed notation; override per staff in staffColors.
+    noteColor: "#000000",
+    // Notation size. Larger = bigger notation, fewer bars per page.
+    scale: 40,
     measuresPerPage: 0,
   },
-  parts: [
-    {
-      id: "P1",
-      label: "Violin",
-      staffY: 250,
-      baseColor: "#000000",
-      colorMode: "solid",
-      progressionColorStart: "#000000",
-      progressionColorEnd: "#555555",
-      revealAnimation: "fade-in",
-      revealDurationMs: 100,
-      partAnimation: "none",
-    },
-  ],
-  playback: {
-    speedMultiplier: 1,
-    startAtBeat: 0,
+  // Map of staff number to colour, e.g. { "3": "#d0302a" }.
+  staffColors: {},
+  view: {
+    mode: "page",
   },
   reveal: {
-    syncMarkings: true,
-    animateRests: false,
+    fadeMs: 120,
+  },
+  playback: {
+    speedMultiplier: 1,
   },
 };
 
@@ -44,19 +31,32 @@ export function createConfig(overrides = {}) {
   return {
     canvas: { ...defaultConfig.canvas, ...overrides.canvas },
     score: { ...defaultConfig.score, ...overrides.score },
-    parts: mergeParts(overrides.parts),
-    playback: { ...defaultConfig.playback, ...overrides.playback },
+    staffColors: { ...defaultConfig.staffColors, ...overrides.staffColors },
+    view: { ...defaultConfig.view, ...overrides.view },
     reveal: { ...defaultConfig.reveal, ...overrides.reveal },
+    playback: { ...defaultConfig.playback, ...overrides.playback },
   };
 }
 
-function mergeParts(parts) {
-  if (!Array.isArray(parts) || parts.length === 0) {
-    return defaultConfig.parts.map((part) => ({ ...part }));
-  }
+export function staffColor(config, staffN) {
+  return config.staffColors[String(staffN)] || config.score.noteColor;
+}
 
-  return parts.map((part, index) => ({
-    ...(defaultConfig.parts[index] ?? defaultConfig.parts[0]),
-    ...part,
-  }));
+export function frameOptions(config) {
+  return {
+    width: config.canvas.width,
+    height: config.canvas.height,
+    mode: config.view.mode,
+    fadeSeconds: Math.max(0, Number(config.reveal.fadeMs) || 0) / 1000,
+  };
+}
+
+// Visual settings that change the rendered pixels without re-engraving.
+export function styleKey(config) {
+  return JSON.stringify([config.canvas.background, config.score.staffColor, config.score.noteColor, config.staffColors]);
+}
+
+// Settings that need Verovio to engrave again.
+export function engravingKey(config) {
+  return JSON.stringify([config.canvas.width, config.canvas.height, config.score.scale, config.score.measuresPerPage]);
 }
