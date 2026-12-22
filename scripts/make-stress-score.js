@@ -184,12 +184,12 @@ function cello(bar) {
 }
 
 const parts = [
-  { id: "P1", name: "Synth Lead", clef: "G2", music: lead },
-  { id: "P2", name: "Synth Pad", clef: ["G2", "F4"], staves: 2, music: pad },
-  { id: "P3", name: "Bass", clef: "F4", music: bass },
-  { id: "P4", name: "Drums", clef: "P", percussion: true, music: drums },
-  { id: "P5", name: "Violin", clef: "G2", music: violin },
-  { id: "P6", name: "Cello", clef: "F4", music: cello },
+  { id: "P1", name: "Synth Lead", abbreviation: "Ld.", clef: "G2", music: lead },
+  { id: "P2", name: "Synth Pad", abbreviation: "Pad", clef: ["G2", "F4"], staves: 2, music: pad },
+  { id: "P3", name: "Bass", abbreviation: "Bs.", clef: "F4", music: bass },
+  { id: "P4", name: "Drums", abbreviation: "Dr.", clef: "P", percussion: true, music: drums },
+  { id: "P5", name: "Violin", abbreviation: "Vln.", clef: "G2", music: violin },
+  { id: "P6", name: "Cello", abbreviation: "Vc.", clef: "F4", music: cello },
 ];
 
 const measureCount = 8;
@@ -198,7 +198,7 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0">
 <work><work-title>SheetVis Stress Test</work-title></work>
 <part-list>
-${parts.map((part) => `<score-part id="${part.id}"><part-name>${part.name}</part-name></score-part>`).join("\n")}
+${parts.map((part) => `<score-part id="${part.id}"><part-name>${part.name}</part-name><part-abbreviation>${part.abbreviation}</part-abbreviation></score-part>`).join("\n")}
 </part-list>
 ${parts.map((part) => `<part id="${part.id}">
 ${Array.from({ length: measureCount }, (_, bar) => `<measure number="${bar + 1}">${bar === 0 ? attributes(part) : ""}${bar === 0 && part.id === "P1" ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>` : ""}${part.music(bar)}${bar === measureCount - 1 ? "<barline location=\"right\"><bar-style>light-heavy</bar-style></barline>" : ""}</measure>`).join("\n")}
