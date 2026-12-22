@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConfig, frameOptions } from "../src/config/schema.js";
 import { engraveScore } from "../src/core/engrave.js";
 import { createFrame } from "../src/core/frame.js";
+import { readProjectFile } from "../src/core/project-file.js";
 import { audioToScore, scoreToAudio } from "../src/core/sync.js";
 import { createFfmpegArgs, createFramePlan, frameFilename, normalizeExportFormat } from "../src/export/ffmpeg.js";
 import { PixelRenderer } from "../src/export/pixel-renderer.js";
@@ -20,20 +22,19 @@ main().catch((error) => {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help || !args.input || (!args.output && !args.framesDir)) {
+  if (args.help || (!args.input && !args.project) || (!args.output && !args.framesDir)) {
     printUsage();
     process.exitCode = args.help ? 0 : 1;
     return;
   }
 
-  const config = await loadConfig(args.config);
+  const project = args.project ? await loadProject(args.project) : null;
+  const config = args.config || !project ? await loadConfig(args.config) : createConfig(project.config);
   const fps = positiveInteger(args.fps, config.canvas.fps);
-  const inputPath = path.resolve(args.input);
-  const source = /\.mxl$/i.test(inputPath)
-    ? { mxlBuffer: toArrayBuffer(await fs.readFile(inputPath)) }
-    : { musicXml: await fs.readFile(inputPath, "utf8") };
+  const score = args.input ? await readScore(path.resolve(args.input)) : project.score;
+  const source = typeof score.data === "string" ? { musicXml: score.data } : { mxlBuffer: score.data };
 
-  console.log(`Engraving ${path.basename(inputPath)}...`);
+  console.log(`Engraving ${score.name}...`);
   const { pages, model } = await engraveScore({ ...source, config });
   // Video time is audio time. With sync pins the score is stretched to the
   // recording; without them it plays at its notated tempo.
@@ -50,20 +51,59 @@ async function main() {
   const options = frameOptions(config);
   console.log(`${pages.length} pages, ${model.durationSeconds.toFixed(1)}s of music, rendering ${frames.length} frames at ${fps} fps.`);
 
-  const sink = args.framesDir
-    ? await pngSink(path.resolve(args.framesDir), config)
-    : await ffmpegSink({ args, config, fps, startSeconds, durationSeconds: endSeconds - startSeconds });
+  // ffmpeg reads the song from disk, so a project's audio is unpacked first.
+  let unpacked = null;
+  try {
+    if (!args.framesDir && !args.audio && project?.audio) {
+      if (project.audio.data) {
+        unpacked = await unpackAudio(project.audio);
+        args.audio = unpacked.file;
+      } else {
+        console.warn(`The project was saved without its song (${project.audio.name}). Pass it with --audio, or the video will be silent.`);
+      }
+    }
+    const sink = args.framesDir
+      ? await pngSink(path.resolve(args.framesDir), config)
+      : await ffmpegSink({ args, config, fps, startSeconds, durationSeconds: endSeconds - startSeconds });
 
-  const startedAt = Date.now();
-  for (const frame of frames) {
-    await sink.write(renderer.render(createFrame(model, audioToScore(pins, frame.timeSeconds), options)), frame.index);
-    if ((frame.index + 1) % (fps * 5) === 0 || frame.index === frames.length - 1) {
-      const elapsed = (Date.now() - startedAt) / 1000;
-      console.log(`  ${frame.index + 1} / ${frames.length} frames (${((frame.index + 1) / elapsed).toFixed(0)} fps)`);
+    const startedAt = Date.now();
+    for (const frame of frames) {
+      await sink.write(renderer.render(createFrame(model, audioToScore(pins, frame.timeSeconds), options)), frame.index);
+      if ((frame.index + 1) % (fps * 5) === 0 || frame.index === frames.length - 1) {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        console.log(`  ${frame.index + 1} / ${frames.length} frames (${((frame.index + 1) / elapsed).toFixed(0)} fps)`);
+      }
+    }
+    await sink.close();
+    console.log(`Done: ${sink.description}`);
+  } finally {
+    if (unpacked) {
+      await fs.rm(unpacked.directory, { recursive: true, force: true });
     }
   }
-  await sink.close();
-  console.log(`Done: ${sink.description}`);
+}
+
+async function readScore(inputPath) {
+  const name = path.basename(inputPath);
+  return /\.mxl$/i.test(inputPath)
+    ? { name, data: toArrayBuffer(await fs.readFile(inputPath)) }
+    : { name, data: await fs.readFile(inputPath, "utf8") };
+}
+
+async function loadProject(projectPath) {
+  try {
+    return await readProjectFile(await fs.readFile(path.resolve(projectPath)));
+  } catch (error) {
+    throw new Error(`Could not open ${projectPath}: ${error.message}`);
+  }
+}
+
+async function unpackAudio(audio) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sheetvis-"));
+  // The original name isn't used as a path: it comes from the file.
+  const file = path.join(directory, "audio");
+  await fs.writeFile(file, new Uint8Array(audio.data));
+  return { directory, file };
 }
 
 async function pngSink(directory, config) {
@@ -165,9 +205,12 @@ function positiveInteger(value, fallback) {
 
 function printUsage() {
   console.log(`Usage:
+  npm run export -- --project song.sheetvis --output export/video.mp4 [options]
   npm run export -- --input score.musicxml --output export/video.mp4 [options]
 
 Options:
+  --project <file>        SheetVis project: score, settings and song in one file.
+                          --input, --config and --audio replace its parts
   --audio <file>          Audio track to mux into the video
   --audio-offset <secs>   Where score time 0 falls in the audio (default 0);
                           ignored when the config has sync pins

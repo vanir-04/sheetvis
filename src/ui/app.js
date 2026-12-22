@@ -2,6 +2,7 @@ import demoScore from "../../tests/fixtures/stress-band.musicxml?raw";
 import { createConfig, engravingKey, frameOptions, staffColor, styleKey } from "../config/schema.js";
 import { engraveScore } from "../core/engrave.js";
 import { createFrame, viewModes } from "../core/frame.js";
+import { createProjectFile, projectFilename, readProjectFile } from "../core/project-file.js";
 import { audioToScore, mergePins, pinsFromTaps, scoreToAudio, setPin } from "../core/sync.js";
 import { AudioClock, PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
@@ -72,6 +73,10 @@ const elements = {
   pinCount: document.querySelector("#pinCount"),
   recentMenu: document.querySelector("#recentMenu"),
   recentList: document.querySelector("#recentList"),
+  projectInput: document.querySelector("#projectInput"),
+  saveProjectButton: document.querySelector("#saveProjectButton"),
+  saveProjectDetails: document.querySelector("#saveProjectDetails"),
+  saveProjectNoAudioButton: document.querySelector("#saveProjectNoAudioButton"),
   notice: document.querySelector("#notice"),
   clearPinsButton: document.querySelector("#clearPinsButton"),
   audioName: document.querySelector("#audioName"),
@@ -100,7 +105,7 @@ let config = createConfig();
 let source = { musicXml: demoScore, name: "Demo score" };
 let score = null;
 let clock = new PlaybackClock({ durationSeconds: 0 });
-// The loaded recording: { element, name, url, peaks }.
+// The loaded recording: { element, file, name, url, peaks }.
 let audio = null;
 // Tap mode in progress: { targets, taps, firstBar, unit }.
 let tapping = null;
@@ -108,6 +113,7 @@ let tapping = null;
 let project = { scoreHash: null, audioHash: null };
 let storageOk = false;
 let saveTimer = null;
+let saving = Promise.resolve();
 let savedAudioHash = null;
 let renderInFlight = false;
 let renderAgain = false;
@@ -183,9 +189,17 @@ function initialize() {
   syncControls();
   elements.recentMenu.addEventListener("toggle", () => {
     if (elements.recentMenu.open) {
-      renderRecent();
+      renderProjectMenu();
     }
   });
+  elements.projectInput.addEventListener("change", () => {
+    const file = elements.projectInput.files?.[0];
+    elements.projectInput.value = "";
+    elements.recentMenu.open = false;
+    loadFile(file);
+  });
+  elements.saveProjectButton.addEventListener("click", () => saveProjectFile({ withAudio: true }));
+  elements.saveProjectNoAudioButton.addEventListener("click", () => saveProjectFile({ withAudio: false }));
   document.addEventListener("pointerdown", (event) => {
     if (elements.recentMenu.open && !elements.recentMenu.contains(event.target)) {
       elements.recentMenu.open = false;
@@ -253,8 +267,10 @@ async function engrave() {
     const staffCount = shown === score.staves.length ? `${shown} staves` : `${shown} of ${score.staves.length} staves`;
     setStatus(`Engraved ${score.pages.length} page${score.pages.length === 1 ? "" : "s"}, ${staffCount}.`);
     requestRender();
+    return true;
   } catch (error) {
     setStatus(`Could not engrave ${source.name}: ${error.message}`);
+    return false;
   }
 }
 
@@ -491,8 +507,12 @@ async function loadFile(file) {
   if (!file) {
     return;
   }
+  if (/\.sheetvis$/i.test(file.name)) {
+    await openProjectFile(file);
+    return;
+  }
   if (!/\.(xml|musicxml|mxl)$/i.test(file.name)) {
-    setStatus(`${file.name} is not a MusicXML file.`);
+    setStatus(`${file.name} is not a score or a SheetVis project.`);
     return;
   }
   const compressed = /\.mxl$/i.test(file.name);
@@ -508,8 +528,9 @@ function sourceFrom(data, name) {
 }
 
 // Opens a score, restoring everything saved for it (settings, pins, audio,
-// playback position) if it has been opened before.
-async function openScore(nextSource, data, { type = "", offerPrevious = true } = {}) {
+// playback position) if it has been opened before. `imported` is the content of
+// a project file, which takes the place of anything saved here.
+async function openScore(nextSource, data, { type = "", offerPrevious = true, imported = null } = {}) {
   await flushSave();
   clock.pause();
   clock.seek(0);
@@ -531,6 +552,10 @@ async function openScore(nextSource, data, { type = "", offerPrevious = true } =
     }
   }
 
+  if (imported) {
+    saved = { config: imported.config, time: imported.time, audioHash: await findImportedAudio(imported.audio, saved) };
+  }
+
   const loadedAudioHash = audio ? project.audioHash : null;
   source = nextSource;
   // A score seen before gets its own settings back; a new one starts fresh but
@@ -549,19 +574,26 @@ async function openScore(nextSource, data, { type = "", offerPrevious = true } =
     } else if (!saved.audioHash && audio) {
       removeAudio();
     }
+    if (imported?.audio?.data) {
+      const { name, type: audioType, data: audioData } = imported.audio;
+      await loadAudio(new File([audioData], name, { type: audioType }), { quiet: true });
+    }
   }
-  savedAudioHash = project.audioHash;
+  if (!imported) {
+    savedAudioHash = project.audioHash;
+  }
 
-  await engrave();
+  const engraved = await engrave();
   if (saved?.time > 0) {
     seekTo(Math.min(saved.time, clock.durationSeconds));
   }
-  if (scoreHash && !saved) {
+  if (scoreHash && (!saved || imported)) {
     scheduleSave();
-    if (offerPrevious) {
-      offerPreviousVersion();
-    }
   }
+  if (scoreHash && !saved && offerPrevious) {
+    offerPreviousVersion();
+  }
+  return engraved;
 }
 
 // Real-time capture of the preview canvas. For frame-exact video with audio,
@@ -695,7 +727,9 @@ function isAudioFile(file) {
   return file.type.startsWith("audio/") || /\.(mp3|wav|flac|ogg|oga|m4a|aac|opus)$/i.test(file.name);
 }
 
-async function loadAudio(file, { hash = null } = {}) {
+// `hash` is set when the file comes from storage; `quiet` skips the first-time
+// hints for a song that arrives with a project.
+async function loadAudio(file, { hash = null, quiet = false } = {}) {
   const restoring = Boolean(hash);
   if (!file) {
     return;
@@ -724,7 +758,7 @@ async function loadAudio(file, { hash = null } = {}) {
     if (audio) {
       URL.revokeObjectURL(audio.url);
     }
-    audio = { element, name: file.name, url, peaks: computePeaks(decoded) };
+    audio = { element, file, name: file.name, url, peaks: computePeaks(decoded) };
     if (!restoring && storageOk) {
       try {
         hash = await fingerprint(buffer);
@@ -745,7 +779,7 @@ async function loadAudio(file, { hash = null } = {}) {
     if (!restoring) {
       scheduleSave();
     }
-    if (!restoring && pins().length === 0) {
+    if (!restoring && !quiet && pins().length === 0) {
       setSyncHint("Play the song, pause on the first downbeat, then press Pin bar here. Or tap along from bar 1.");
       setMode("sync");
     }
@@ -996,39 +1030,152 @@ function scheduleSave() {
 
 async function flushSave() {
   if (saveTimer) {
-    await saveNow();
+    saveNow();
   }
+  await saving;
 }
 
 let persistenceRequested = false;
-async function saveNow() {
+// Saves run one after another, and flushSave waits for all of them, so the
+// clean-up of unused files can't catch a score that is just being opened.
+function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
   if (!storageOk || !project.scoreHash) {
     return;
   }
+  const record = {
+    scoreHash: project.scoreHash,
+    title: score?.title || source.name,
+    scoreName: source.name,
+    // Plain copy: a pin drag in progress edits config.sync in place.
+    config: JSON.parse(JSON.stringify(config)),
+    audioHash: project.audioHash,
+    audioName: audio?.name ?? null,
+    time: clock.currentTimeSeconds,
+  };
+  saving = saving.then(() => writeProject(record));
+}
+
+async function writeProject(record) {
   try {
-    await putProject({
-      scoreHash: project.scoreHash,
-      title: score?.title || source.name,
-      scoreName: source.name,
-      // Plain copy: a pin drag in progress edits config.sync in place.
-      config: JSON.parse(JSON.stringify(config)),
-      audioHash: project.audioHash,
-      audioName: audio?.name ?? null,
-      time: clock.currentTimeSeconds,
-    });
+    await putProject(record);
     if (!persistenceRequested) {
       persistenceRequested = true;
       requestPersistence();
     }
-    if (savedAudioHash !== project.audioHash) {
-      savedAudioHash = project.audioHash;
-      removeUnusedFiles().catch(() => {});
+    if (savedAudioHash !== record.audioHash) {
+      savedAudioHash = record.audioHash;
+      await removeUnusedFiles().catch(() => {});
     }
   } catch (error) {
     setStatus(`Could not save: ${error.message}`);
   }
+}
+
+// ---- Project files ----
+
+async function saveProjectFile({ withAudio }) {
+  elements.recentMenu.open = false;
+  if (!score) {
+    return;
+  }
+  const title = score.title || source.name;
+  try {
+    const parts = createProjectFile({
+      title,
+      score: { name: source.name, data: source.musicXml ?? source.mxlBuffer },
+      audio: audio && {
+        name: audio.name,
+        type: audio.file.type,
+        hash: project.audioHash,
+        data: withAudio ? await audio.file.arrayBuffer() : null,
+      },
+      config,
+      time: clock.currentTimeSeconds,
+    });
+    const blob = new Blob(parts, { type: "application/octet-stream" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = projectFilename(title);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    setStatus(`Saved ${link.download} (${formatSize(blob.size)}).`);
+  } catch (error) {
+    setStatus(`Could not save the project: ${error.message}`);
+  }
+}
+
+async function openProjectFile(file) {
+  setStatus(`Opening ${file.name}…`);
+  let opened;
+  try {
+    opened = await readProjectFile(new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    setStatus(`Could not open ${file.name}: ${error.message}.`);
+    return;
+  }
+
+  // The file replaces work already saved here for the same score, so keep
+  // that work at hand until the user has had a chance to take it back.
+  await flushSave();
+  const before = storageOk
+    ? await fingerprint(opened.score.data).then(getProject).catch(() => null)
+    : null;
+  const beforeAudio = await getFile(before?.audioHash).catch(() => null);
+
+  const { name, data } = opened.score;
+  const engraved = await openScore(sourceFrom(data, name), data, { offerPrevious: false, imported: opened });
+  if (!engraved) {
+    return;
+  }
+  setStatus(opened.audio && !audio
+    ? `Opened ${file.name}. Load ${opened.audio.name} to hear the song.`
+    : `Opened ${file.name}.`);
+
+  const configChanged = before
+    && JSON.stringify(createConfig(before.config)) !== JSON.stringify(createConfig(opened.config));
+  const audioChanged = beforeAudio && before.audioHash !== project.audioHash;
+  if (configChanged || audioChanged) {
+    showNotice("This score already had work saved in this browser. The project file has replaced it.", [
+      { label: "Keep the file's", primary: true },
+      {
+        label: "Bring mine back",
+        action: async () => {
+          setConfig(createConfig(before.config));
+          if (audioChanged) {
+            await loadAudio(new File([beforeAudio.data], beforeAudio.name, { type: beforeAudio.type }), { quiet: true });
+          }
+          setStatus("Brought back the work saved in this browser.");
+        },
+      },
+    ]);
+  }
+}
+
+// A project saved without its song still finds it when this browser has it:
+// by fingerprint, or by name if it was used with the same score.
+async function findImportedAudio(imported, savedHere) {
+  if (!storageOk || !imported || imported.data) {
+    return null;
+  }
+  if (imported.hash && await getFile(imported.hash).catch(() => null)) {
+    return imported.hash;
+  }
+  return savedHere?.audioName === imported.name ? savedHere.audioHash : null;
+}
+
+function formatSize(bytes) {
+  return bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+function renderProjectMenu() {
+  elements.saveProjectButton.disabled = !score;
+  elements.saveProjectNoAudioButton.hidden = !audio;
+  elements.saveProjectDetails.textContent = audio
+    ? `Score, settings and ${audio.name} in one file`
+    : "Score and settings in one file";
+  renderRecent();
 }
 
 async function renderRecent() {
@@ -1219,7 +1366,7 @@ function startTapping() {
   tapping = { targets, taps: [], firstBar: bar, unit };
   elements.app.dataset.tapping = "";
   updateSyncControls();
-  setSyncHint(`Press <kbd>T</kbd> on every ${unit}, starting on beat 1 of bar ${bar.label}. Press <kbd>Esc</kbd> or pause to finish.`, true);
+  setSyncHint(`Press <kbd>T</kbd> on every ${unit}, starting on beat 1 of bar ${escapeHtml(bar.label)}. Press <kbd>Esc</kbd> or pause to finish.`, true);
   if (clock.state !== "playing") {
     clock.play();
     requestRender();
@@ -1266,6 +1413,10 @@ function setSyncHint(message, html = false) {
   } else {
     elements.syncHint.textContent = message || defaultSyncHint;
   }
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 function setStatus(message) {

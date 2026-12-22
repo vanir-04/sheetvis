@@ -44,9 +44,11 @@ Pins are saved in the config (`sync.pins`), so `npm run export -- --config` rend
 Work is saved automatically in the browser (IndexedDB), on this device only. Nothing is uploaded.
 
 - Reloading reopens the last score with its audio, pins, settings and playback position.
-- Every score keeps its own settings. Reopen one from **Recent**, or open the same file again, and its work comes back.
+- Every score keeps its own settings. Reopen one from the **Project** menu, or open the same file again, and its work comes back.
 - Opening a new version of a score you've worked on (same title, different file) offers to carry over its pins, audio and settings.
-- Clearing the site's data in the browser deletes everything saved.
+- Clearing the site's data in the browser deletes everything saved, so keep a project file of anything important.
+
+**Project → Save project** writes a `.sheetvis` file with the score, settings, pins and song, to back up or move to another computer. **Save without the song** leaves the audio out. Open one from the same menu or drop it on the preview. It is a plain zip, so any unzip tool can get the score and song back out.
 
 ## Run Locally
 
@@ -70,6 +72,12 @@ Uses `tools/ffmpeg/bin/ffmpeg.exe` when present, otherwise `ffmpeg` on PATH.
 
 ```bash
 npm run export -- --input samples/score.musicxml --output export/video.mp4 --audio song.wav --audio-offset 1.2
+```
+
+A project saved from the app has everything in one file:
+
+```bash
+npm run export -- --project song.sheetvis --output export/video.mp4
 ```
 
 `--audio-offset` is where the first beat of the score falls in the audio. If the config has sync pins, they place the score instead and `--audio-offset` is ignored. Run `npm run export -- --help` for all options, including `--config` (the app's Advanced JSON), `--start`/`--end`, and `--frames-dir` to write PNG frames when FFmpeg isn't installed.
