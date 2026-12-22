@@ -14,6 +14,9 @@
       <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-audio" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
       <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
       <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -22,12 +25,16 @@
       <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14.5 4.5v15" stroke="currentColor" stroke-width="1.8"/></symbol>
     </svg>
 
-    <div class="app" data-sidebar="open">
+    <div class="app" data-sidebar="open" data-mode="style">
       <header class="topbar">
         <div class="brand">
           <span class="brand-name">SheetVis</span>
           <span class="brand-divider" aria-hidden="true"></span>
           <span id="scoreMeta" class="score-title">Loading demo score…</span>
+        </div>
+        <div class="mode-tabs" role="tablist" aria-label="Workspace">
+          <button id="styleTab" class="mode-tab" type="button" role="tab" aria-selected="true" data-mode="style">Style</button>
+          <button id="syncTab" class="mode-tab" type="button" role="tab" aria-selected="false" data-mode="sync">Sync</button>
         </div>
         <p id="statusText" class="status" role="status"></p>
         <div class="topbar-actions">
@@ -71,16 +78,37 @@
             </button>
             <span id="barStatus" class="bar-status" title="Current bar and beat">Bar 1</span>
           </div>
+          <div class="sync-timeline">
+            <div class="sync-toolbar">
+              <span class="time"><span id="syncCurrentTime">0:00.0</span> <span class="time-total">/ <span id="syncTotalTime">0:00.0</span></span></span>
+              <span class="toolbar-hint">Wheel to scroll · Ctrl + wheel to zoom · drag pins · double-click a pin to remove it</span>
+              <div class="toolbar-buttons">
+                <label class="toggle"><input id="followInput" type="checkbox" checked><span>Follow</span></label>
+                <button id="zoomOutButton" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">
+                  <svg class="icon"><use href="#icon-minus"/></svg>
+                </button>
+                <span id="zoomStatus" class="zoom-status">1×</span>
+                <button id="zoomInButton" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in">
+                  <svg class="icon"><use href="#icon-plus"/></svg>
+                </button>
+                <button id="fitButton" class="button button-small" type="button" title="Show the whole song">Fit</button>
+              </div>
+            </div>
+            <div class="sync-canvas-wrap">
+              <canvas id="syncCanvas" class="sync-canvas" aria-label="Sync timeline"></canvas>
+              <div id="syncEmpty" class="sync-empty">
+                <p>Load the song to line the score up with it.</p>
+                <label class="button button-accent">
+                  <svg class="icon"><use href="#icon-audio"/></svg>
+                  <span>Load audio</span>
+                  <input id="syncAudioInput" class="visually-hidden" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a">
+                </label>
+              </div>
+            </div>
+          </div>
           <div class="timeline">
             <span id="currentTime" class="time">0:00.0</span>
-            <div class="track">
-              <div id="waveformStrip" class="waveform-strip" hidden>
-                <canvas id="waveform" class="waveform"></canvas>
-                <div id="playhead" class="playhead"></div>
-                <div id="pinLayer" class="pin-layer" aria-label="Sync pins"></div>
-              </div>
-              <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
-            </div>
+            <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
             <span id="totalTime" class="time time-total">0:00.0</span>
           </div>
           <div class="transport-options">
@@ -109,33 +137,57 @@
       </main>
 
       <aside class="sidebar" aria-label="Settings">
-        <section class="panel">
-          <div class="panel-heading">
-            <h2>Sync</h2>
-            <button id="clearPinsButton" class="text-button" type="button" hidden>Clear pins</button>
-          </div>
-          <div class="row">
-            <span id="audioName" class="audio-name">No audio loaded</span>
-            <button id="removeAudioButton" class="text-button" type="button" hidden>Remove</button>
-          </div>
-          <label class="row">
-            <span>Bar</span>
-            <input id="syncBarInput" class="number" type="number" min="1" step="1" value="1">
-          </label>
-          <div class="row">
-            <span>Tap every</span>
-            <div class="segmented" role="radiogroup" aria-label="Tap every">
-              <label><input type="radio" name="tapUnit" value="beat" checked><span>Beat</span></label>
-              <label><input type="radio" name="tapUnit" value="bar"><span>Bar</span></label>
+        <div class="sidebar-pane" data-pane="sync">
+          <section class="panel">
+            <h2>Audio</h2>
+            <div class="row">
+              <span id="audioName" class="audio-name">No audio loaded</span>
+              <button id="removeAudioButton" class="text-button" type="button" hidden>Remove</button>
             </div>
-          </div>
-          <div class="sync-actions">
-            <button id="tapButton" class="button button-accent" type="button" disabled>Tap from bar</button>
-            <button id="pinBarButton" class="button" type="button" title="Pin the start of this bar to the playhead position">Pin bar here</button>
-          </div>
-          <p id="syncHint" class="hint">Load the song, then tap along or pin bars to line the score up with it.</p>
-        </section>
+          </section>
 
+          <section class="panel">
+            <h2>Tap along</h2>
+            <label class="row">
+              <span>Start at bar</span>
+              <input id="syncBarInput" class="number" type="number" min="1" step="1" value="1">
+            </label>
+            <div class="row">
+              <span>Tap every</span>
+              <div class="segmented" role="radiogroup" aria-label="Tap every">
+                <label><input type="radio" name="tapUnit" value="beat" checked><span>Beat</span></label>
+                <label><input type="radio" name="tapUnit" value="bar"><span>Bar</span></label>
+              </div>
+            </div>
+            <div class="sync-actions">
+              <button id="tapButton" class="button button-accent" type="button" disabled>Start tapping</button>
+              <button id="pinBarButton" class="button" type="button" title="Pin the start of this bar to the playhead position">Pin bar here</button>
+            </div>
+            <p id="syncHint" class="hint">Load the song, then tap along or pin bars to line the score up with it.</p>
+          </section>
+
+          <section class="panel">
+            <h2>Shift all pins</h2>
+            <div class="nudge">
+              <button class="button button-small" type="button" data-nudge="-0.05">−50</button>
+              <button class="button button-small" type="button" data-nudge="-0.01">−10</button>
+              <button class="button button-small" type="button" data-nudge="0.01">+10</button>
+              <button class="button button-small" type="button" data-nudge="0.05">+50</button>
+              <span class="nudge-unit">ms</span>
+            </div>
+            <p class="hint">If the notes land consistently early or late, shift everything at once.</p>
+          </section>
+
+          <section class="panel panel-grow">
+            <div class="panel-heading">
+              <h2>Pins <span id="pinCount" class="count"></span></h2>
+              <button id="clearPinsButton" class="text-button" type="button" hidden>Clear all</button>
+            </div>
+            <ol id="pinList" class="pin-list"></ol>
+            <p id="pinListEmpty" class="hint">No pins yet. The score plays at its written tempo from the start of the audio.</p>
+          </section>
+        </div>
+        <div class="sidebar-pane" data-pane="style">
         <section class="panel">
           <h2>Colours</h2>
           <label class="row">
@@ -188,6 +240,7 @@
             <button id="applyConfigButton" class="button button-accent" type="button">Apply</button>
           </div>
         </details>
+        </div>
       </aside>
     </div>
 

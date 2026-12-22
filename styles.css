@@ -14,6 +14,7 @@
   --accent-soft: rgb(91 141 239 / 16%);
   --record: #ef5b5b;
   --pin: #f0b45b;
+  --wave: #3d4f6e;
   --radius: 8px;
   --radius-small: 6px;
   --sidebar-width: 300px;
@@ -242,8 +243,12 @@ h2 {
   position: relative;
   display: grid;
   flex: 1;
+  /* A definite cell, so the canvas's max-width/height are measured against
+     the space available rather than the canvas's own 1920x1080 size. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   min-height: 0;
+  overflow: hidden;
   padding: 28px;
   background:
     radial-gradient(circle at 50% 40%, #16181c 0%, var(--bg) 70%);
@@ -356,85 +361,6 @@ h2 {
 .time-total {
   color: var(--text-faint);
   text-align: right;
-}
-
-.track {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.waveform-strip {
-  position: relative;
-  height: 44px;
-  /* Line up with the scrubber's track, which is inset by half its thumb. */
-  margin: 0 7px;
-  border-radius: 4px;
-  background: var(--bg);
-  cursor: pointer;
-  touch-action: none;
-}
-
-.waveform {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  background: var(--text);
-  pointer-events: none;
-}
-
-.pin-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.pin {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 11px;
-  margin-left: -5px;
-  cursor: ew-resize;
-  pointer-events: auto;
-}
-
-.pin::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 5px;
-  width: 1px;
-  background: var(--pin);
-  opacity: 0.7;
-}
-
-.pin::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 2px;
-  width: 7px;
-  height: 7px;
-  border-radius: 0 0 50% 50%;
-  background: var(--pin);
-}
-
-.pin:hover::before,
-.pin[data-dragging]::before {
-  opacity: 1;
-  width: 2px;
 }
 
 .bar-status {
@@ -828,4 +754,241 @@ h2 {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
+}
+
+/* ---- Workspaces (Style / Sync) ---- */
+
+.mode-tabs {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+}
+
+.mode-tab {
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.mode-tab:hover {
+  color: var(--text);
+}
+
+.mode-tab[aria-selected="true"] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.mode-tab:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.sidebar-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app[data-mode="style"] .sidebar-pane[data-pane="sync"],
+.app[data-mode="sync"] .sidebar-pane[data-pane="style"],
+.app[data-mode="style"] .sync-timeline,
+.app[data-mode="sync"] .timeline {
+  display: none;
+}
+
+.app[data-mode="sync"] .transport {
+  grid-template-areas:
+    "synctl synctl synctl"
+    "buttons . options";
+}
+
+/* ---- Sync timeline ---- */
+
+.sync-timeline {
+  grid-area: synctl;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sync-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 30px;
+}
+
+.sync-toolbar .time {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.toolbar-hint {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoom-status {
+  min-width: 44px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.button-small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 10px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.toggle input {
+  accent-color: var(--accent);
+}
+
+.sync-canvas-wrap {
+  position: relative;
+  height: 150px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+}
+
+.sync-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.sync-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.sync-empty p {
+  margin: 0;
+}
+
+/* ---- Sync sidebar ---- */
+
+.nudge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nudge .button {
+  flex: 1;
+  justify-content: center;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.nudge-unit {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.count {
+  margin-left: 4px;
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.pin-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 4px 0 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pin-item:hover {
+  background: var(--surface-hover);
+}
+
+.pin-item::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--pin);
+  transform: rotate(45deg);
+}
+
+.pin-name {
+  flex: 1;
+}
+
+.pin-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-item .icon-button {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+.pin-item:hover .icon-button,
+.pin-item .icon-button:focus-visible {
+  opacity: 1;
+}
+
+.pin-item .icon {
+  width: 14px;
+  height: 14px;
 }

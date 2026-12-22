@@ -5,6 +5,7 @@ import { createFrame, viewModes } from "../core/frame.js";
 import { audioToScore, mergePins, pinsFromTaps, scoreToAudio, setPin } from "../core/sync.js";
 import { AudioClock, PlaybackClock } from "../playback/clock.js";
 import { CanvasRenderer } from "./canvas-renderer.js";
+import { SyncTimeline } from "./sync-timeline.js";
 
 const elements = {
   app: document.querySelector(".app"),
@@ -40,10 +41,21 @@ const elements = {
   fileInput: document.querySelector("#fileInput"),
   audioInput: document.querySelector("#audioInput"),
   barStatus: document.querySelector("#barStatus"),
-  waveformStrip: document.querySelector("#waveformStrip"),
-  waveform: document.querySelector("#waveform"),
-  playhead: document.querySelector("#playhead"),
-  pinLayer: document.querySelector("#pinLayer"),
+  modeTabs: document.querySelectorAll(".mode-tab"),
+  syncCanvas: document.querySelector("#syncCanvas"),
+  syncEmpty: document.querySelector("#syncEmpty"),
+  syncAudioInput: document.querySelector("#syncAudioInput"),
+  syncCurrentTime: document.querySelector("#syncCurrentTime"),
+  syncTotalTime: document.querySelector("#syncTotalTime"),
+  followInput: document.querySelector("#followInput"),
+  zoomInButton: document.querySelector("#zoomInButton"),
+  zoomOutButton: document.querySelector("#zoomOutButton"),
+  zoomStatus: document.querySelector("#zoomStatus"),
+  fitButton: document.querySelector("#fitButton"),
+  nudgeButtons: document.querySelectorAll("[data-nudge]"),
+  pinList: document.querySelector("#pinList"),
+  pinListEmpty: document.querySelector("#pinListEmpty"),
+  pinCount: document.querySelector("#pinCount"),
   clearPinsButton: document.querySelector("#clearPinsButton"),
   audioName: document.querySelector("#audioName"),
   removeAudioButton: document.querySelector("#removeAudioButton"),
@@ -57,9 +69,16 @@ const elements = {
 const defaultSyncHint = elements.syncHint.textContent;
 
 const sidebarStorageKey = "sheetvis.sidebar";
+const modeStorageKey = "sheetvis.mode";
 const seekStepSeconds = 5;
 
 const renderer = new CanvasRenderer(elements.canvas);
+const timeline = new SyncTimeline(elements.syncCanvas, {
+  onSeek: (seconds) => seekTo(seconds),
+  onPinMove: movePin,
+  onPinRemove: (index) => removePin(index),
+  onViewChange: () => updateZoomUi(),
+});
 let config = createConfig();
 let source = { musicXml: demoScore, name: "Demo score" };
 let score = null;
@@ -101,11 +120,25 @@ function initialize() {
     elements.fileInput.value = "";
     loadFile(file);
   });
-  elements.audioInput.addEventListener("change", () => {
-    const file = elements.audioInput.files?.[0];
-    elements.audioInput.value = "";
-    loadAudio(file);
+  for (const input of [elements.audioInput, elements.syncAudioInput]) {
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      input.value = "";
+      loadAudio(file);
+    });
+  }
+  for (const tab of elements.modeTabs) {
+    tab.addEventListener("click", () => setMode(tab.dataset.mode));
+  }
+  elements.zoomInButton.addEventListener("click", () => timeline.zoom(2));
+  elements.zoomOutButton.addEventListener("click", () => timeline.zoom(0.5));
+  elements.fitButton.addEventListener("click", () => timeline.fit());
+  elements.followInput.addEventListener("change", () => {
+    timeline.follow = elements.followInput.checked;
   });
+  for (const button of elements.nudgeButtons) {
+    button.addEventListener("click", () => nudgePins(Number(button.dataset.nudge)));
+  }
   elements.removeAudioButton.addEventListener("click", removeAudio);
   elements.clearPinsButton.addEventListener("click", () => {
     setPins([]);
@@ -120,7 +153,7 @@ function initialize() {
       startTapping();
     }
   });
-  setupWaveformStrip();
+  setMode(readStoredMode());
   setupDragAndDrop();
   document.addEventListener("keydown", handleShortcut);
 
@@ -224,13 +257,15 @@ function rebuildClock() {
   }
   elements.scrubber.max = String(durationSeconds);
   elements.totalTime.textContent = formatTime(durationSeconds);
-  drawWaveform();
+  elements.syncTotalTime.textContent = formatTime(durationSeconds);
+  updateTimelineData();
 }
 
 function updateTransportUi() {
   const playing = clock.state === "playing";
   const duration = clock.durationSeconds || 1;
-  elements.playhead.style.left = `${(clock.currentTimeSeconds / duration) * 100}%`;
+  elements.syncCurrentTime.textContent = formatTime(clock.currentTimeSeconds);
+  timeline.setTime(clock.currentTimeSeconds, { playing });
   elements.barStatus.textContent = barStatusText(currentScoreTime());
   elements.scrubber.value = String(clock.currentTimeSeconds);
   elements.scrubber.style.setProperty("--progress", `${(clock.currentTimeSeconds / duration) * 100}%`);
@@ -600,14 +635,13 @@ async function loadAudio(file) {
     elements.audioName.textContent = file.name;
     elements.audioName.title = file.name;
     elements.removeAudioButton.hidden = false;
-    elements.waveformStrip.hidden = false;
     rebuildClock();
-    drawWaveform();
     renderPins();
     updateSyncControls();
     setStatus(`Loaded ${file.name} (${formatTime(decoded.duration)}).`);
     if (pins().length === 0) {
       setSyncHint("Play the song, pause on the first downbeat, then press Pin bar here. Or tap along from bar 1.");
+      setMode("sync");
     }
     requestRender();
   } catch (error) {
@@ -628,7 +662,6 @@ function removeAudio() {
   elements.audioName.textContent = "No audio loaded";
   elements.audioName.title = "";
   elements.removeAudioButton.hidden = true;
-  elements.waveformStrip.hidden = true;
   rebuildClock();
   updateSyncControls();
   requestRender();
@@ -662,35 +695,6 @@ function computePeaks(decoded, bucketCount = 6000) {
     }
   }
   return { values: peaks, seconds: (size * bucketCount) / decoded.sampleRate };
-}
-
-function drawWaveform() {
-  const canvas = elements.waveform;
-  const ratio = window.devicePixelRatio || 1;
-  const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
-  const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.clearRect(0, 0, width, height);
-  if (!audio) {
-    return;
-  }
-  const duration = clock.durationSeconds || 1;
-  const { values, seconds } = audio.peaks;
-  const style = getComputedStyle(document.documentElement);
-  context.fillStyle = style.getPropertyValue("--border-strong").trim() || "#444";
-  const middle = height / 2;
-  for (let x = 0; x < width; x += 1) {
-    const from = Math.floor(((x / width) * duration / seconds) * values.length);
-    const to = Math.floor((((x + 1) / width) * duration / seconds) * values.length);
-    let peak = 0;
-    for (let index = from; index <= to && index < values.length; index += 1) {
-      peak = Math.max(peak, values[index]);
-    }
-    const half = Math.max(0.5, peak * (middle - 2));
-    context.fillRect(x, middle - half, 1, half * 2);
-  }
 }
 
 // ---- Sync pins ----
@@ -752,74 +756,117 @@ function pinBarHere() {
 }
 
 function renderPins() {
-  const duration = clock.durationSeconds || 1;
   const list = pins();
-  elements.pinLayer.replaceChildren(...list.map((pin, index) => {
-    const marker = document.createElement("div");
-    marker.className = "pin";
-    marker.style.left = `${(pin.audio / duration) * 100}%`;
-    marker.title = `${pinLabel(pin)} at ${formatTime(pin.audio)}. Drag to move, double-click to remove.`;
-    marker.addEventListener("pointerdown", (event) => dragPin(event, index));
-    marker.addEventListener("dblclick", () => {
-      setPins(list.filter((_, other) => other !== index));
-      setSyncHint(`Removed the pin at ${pinLabel(pin)}.`);
+  elements.pinList.replaceChildren(...list.map((pin, index) => {
+    const item = document.createElement("li");
+    item.className = "pin-item";
+    item.title = "Jump here";
+    const name = document.createElement("span");
+    name.className = "pin-name";
+    name.textContent = pinLabel(pin);
+    const time = document.createElement("span");
+    time.className = "pin-time";
+    time.textContent = formatTime(pin.audio, 2);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon-button";
+    remove.setAttribute("aria-label", `Remove the pin at ${pinLabel(pin)}`);
+    remove.innerHTML = '<svg class="icon"><use href="#icon-close"/></svg>';
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      removePin(index);
     });
-    return marker;
+    item.addEventListener("click", () => seekTo(pin.audio));
+    item.append(name, time, remove);
+    return item;
   }));
+  elements.pinCount.textContent = list.length > 0 ? String(list.length) : "";
+  elements.pinListEmpty.hidden = list.length > 0;
   elements.clearPinsButton.hidden = list.length === 0;
+  for (const button of elements.nudgeButtons) {
+    button.disabled = list.length === 0;
+  }
+  updateTimelineData();
 }
 
-function timeFromPointer(event) {
-  const box = elements.waveformStrip.getBoundingClientRect();
-  const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-  return fraction * (clock.durationSeconds || 0);
+function removePin(index) {
+  const pin = pins()[index];
+  if (!pin) {
+    return;
+  }
+  setPins(pins().filter((_, other) => other !== index));
+  setSyncHint(`Removed the pin at ${pinLabel(pin)}.`);
 }
 
-function dragPin(event, index) {
-  event.preventDefault();
-  event.stopPropagation();
-  const marker = event.currentTarget;
-  const original = pins();
-  const lower = original[index - 1]?.audio ?? -Infinity;
-  const upper = original[index + 1]?.audio ?? Infinity;
-  let moved = original[index].audio;
-  marker.setPointerCapture(event.pointerId);
-  marker.dataset.dragging = "";
-
-  const move = (moveEvent) => {
-    moved = Math.min(upper - 0.01, Math.max(lower + 0.01, timeFromPointer(moveEvent)));
-    marker.style.left = `${(moved / (clock.durationSeconds || 1)) * 100}%`;
-    // Preview the new timing without committing it yet.
-    config.sync.pins = original.map((pin, other) => (other === index ? { ...pin, audio: moved } : pin));
+// Live preview while dragging; `commit` once the pin is dropped.
+let pinsBeforeDrag = null;
+function movePin(index, audioSeconds, commit) {
+  pinsBeforeDrag = pinsBeforeDrag ?? pins();
+  const moved = pinsBeforeDrag.map((pin, other) => (other === index ? { ...pin, audio: audioSeconds } : pin));
+  if (commit) {
+    const original = pinsBeforeDrag[index];
+    config.sync.pins = pinsBeforeDrag;
+    pinsBeforeDrag = null;
+    setPins(moved);
+    setSyncHint(`${pinLabel(original)} moved to ${formatTime(audioSeconds, 2)}.`);
+  } else {
+    config.sync.pins = moved;
+    updateTimelineData();
     requestRender();
-  };
-  const end = () => {
-    marker.removeEventListener("pointermove", move);
-    delete marker.dataset.dragging;
-    config.sync.pins = original;
-    if (Math.abs(moved - original[index].audio) > 1e-4) {
-      setPins(original.map((pin, other) => (other === index ? { ...pin, audio: moved } : pin)));
-      setSyncHint(`${pinLabel(original[index])} moved to ${formatTime(moved)}.`);
-    }
-  };
-  marker.addEventListener("pointermove", move);
-  marker.addEventListener("pointerup", end, { once: true });
-  marker.addEventListener("pointercancel", end, { once: true });
+  }
 }
 
-function setupWaveformStrip() {
-  const strip = elements.waveformStrip;
-  strip.addEventListener("pointerdown", (event) => {
-    if (event.target.closest(".pin")) {
-      return;
-    }
-    strip.setPointerCapture(event.pointerId);
-    seekTo(timeFromPointer(event));
-    const move = (moveEvent) => seekTo(timeFromPointer(moveEvent));
-    strip.addEventListener("pointermove", move);
-    strip.addEventListener("pointerup", () => strip.removeEventListener("pointermove", move), { once: true });
+function nudgePins(deltaSeconds) {
+  if (pins().length === 0) {
+    return;
+  }
+  setPins(pins().map((pin) => ({ ...pin, audio: pin.audio + deltaSeconds })));
+  const ms = Math.round(deltaSeconds * 1000);
+  setSyncHint(`Shifted every pin ${ms > 0 ? "later" : "earlier"} by ${Math.abs(ms)} ms.`);
+}
+
+function updateTimelineData() {
+  timeline.setData({
+    duration: clock.durationSeconds,
+    peaks: audio?.peaks ?? null,
+    bars: score?.grid.bars ?? [],
+    beats: score?.grid.beats ?? [],
+    pins: pins(),
+    toAudio: (seconds) => scoreToAudio(pins(), seconds),
   });
-  new ResizeObserver(() => drawWaveform()).observe(elements.waveform);
+  elements.syncEmpty.hidden = Boolean(audio);
+  updateZoomUi();
+}
+
+function updateZoomUi() {
+  const level = timeline.zoomLevel;
+  elements.zoomStatus.textContent = `${level < 10 ? level.toFixed(1).replace(/\.0$/, "") : Math.round(level)}×`;
+}
+
+// ---- Workspaces ----
+
+function setMode(mode) {
+  const next = mode === "sync" ? "sync" : "style";
+  elements.app.dataset.mode = next;
+  for (const tab of elements.modeTabs) {
+    tab.setAttribute("aria-selected", String(tab.dataset.mode === next));
+  }
+  try {
+    localStorage.setItem(modeStorageKey, next);
+  } catch {
+    // The choice just won't be remembered.
+  }
+  if (next === "sync") {
+    requestAnimationFrame(() => timeline.draw());
+  }
+}
+
+function readStoredMode() {
+  try {
+    return localStorage.getItem(modeStorageKey) ?? "style";
+  } catch {
+    return "style";
+  }
 }
 
 // ---- Tap mode ----
@@ -880,7 +927,7 @@ function finishTapping({ discard = false } = {}) {
 
 function updateSyncControls() {
   elements.tapButton.disabled = !audio || !score;
-  elements.tapButton.textContent = tapping ? "Finish tapping" : "Tap from bar";
+  elements.tapButton.textContent = tapping ? "Finish tapping" : "Start tapping";
   elements.tapButton.classList.toggle("button-accent", !tapping);
   elements.pinBarButton.disabled = Boolean(tapping) || !score;
 }
@@ -897,8 +944,10 @@ function setStatus(message) {
   elements.statusText.textContent = message;
 }
 
-function formatTime(seconds) {
-  const minutes = Math.floor(seconds / 60);
-  const remaining = seconds - minutes * 60;
-  return `${minutes}:${remaining.toFixed(1).padStart(4, "0")}`;
+function formatTime(seconds, decimals = 1) {
+  const sign = seconds < 0 ? "-" : "";
+  const absolute = Math.abs(seconds);
+  const minutes = Math.floor(absolute / 60);
+  const remaining = absolute - minutes * 60;
+  return `${sign}${minutes}:${remaining.toFixed(decimals).padStart(3 + decimals, "0")}`;
 }
